@@ -177,7 +177,7 @@ function initializeTalk({stop, stopSpeech, preparePlayback, setAudioSessionType,
       active.stream = stream;
       await resume;
       if (turn !== active) return;
-      await active.context.audioWorklet.addModule('/a/talk-microphone.js?v=2026-12-07.1');
+      await active.context.audioWorklet.addModule('/a/talk-microphone.js?v=2026-12-07.2');
       if (turn !== active) return;
       const endpoint = new URL('/api/talk/turn', location.href);
       endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';

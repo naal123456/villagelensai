@@ -17,7 +17,7 @@ Photo questions continue through the existing image and microphone path.
 ## Pilot configuration
 
 Talk is disabled by default. The pilot uses the existing VillageLens access
-gate and requires a signed A3 or A7 enrollment link. To enable Talk on an
+gate and requires a signed A3 or A6 enrollment link. To enable Talk on an
 already installed phone, open its assigned passwordless link again, then
 open the reader in English mode. A regular reader access cookie remains
 valid for photos. Set the following on the server.
@@ -28,7 +28,10 @@ valid for photos. Set the following on the server.
 | `ELEVENLABS_API_KEY` | `villagelens-talk-elevenlabs:1` |
 | `OPENAI_API_KEY` | Existing `villagelens-openai-api-key:1` reference |
 | `NN_VOICE` | `villagelens-talk-nn-voice:1`, A3 outgoing voice “NN (Cloned)” |
-| `AKUL_VOICE` | `villagelens-talk-akul-voice:1`, A7 outgoing voice “Akul (Cloned Nov 2025)” |
+| `AKUL_VOICE` | `villagelens-talk-akul-voice:1`, A6 outgoing voice “Akul (Cloned Nov 2025)” |
+
+The owner assigned A6 to Akul and A7 to Rupa. Rupa has reader access on A7.
+Talk requires a configured voice for the tester.
 
 Incoming speech translated into English uses a neutral provider voice. Talk
 selects the outgoing voice from the signed enrollment cookie. Voice IDs and
@@ -53,7 +56,7 @@ at a time per instance.
 - In project `villagelensai`, region `us-central1`, staging candidate
   `vlens-pi-c-test-00033-kic` passed the tagged smoke test. The tag was
   removed and `vlens-pi-c-test-00030-meb` retained all default staging traffic.
-  Production revision `vlens-a-00092-7mr` receives 100 percent of traffic.
+  Production revision `vlens-a-00092-7mr` received 100 percent of traffic.
 - Production retained the existing runtime account, minimum zero, maximum
   one, concurrency eight, 3,600-second timeout, and existing environment.
   Talk adds its enable flag and three version-pinned secret references.
@@ -77,7 +80,7 @@ at a time per instance.
   `sha256:cd744841ee224620027f416e72e03c27560ce3ad6f2178aa8e29a4775fca8427`.
 - Tagged staging candidate `vlens-pi-c-test-00035-xop` preserved the default
   staging revision `vlens-pi-c-test-00030-meb`. The temporary tag was removed.
-  Production revision `vlens-a-00093-js4` receives 100 percent of traffic and
+  Production revision `vlens-a-00093-js4` received 100 percent of traffic and
   retained the existing secret references, service account, scaling,
   concurrency, and timeout.
 - Local checks passed 136 Python tests, 14 JavaScript tests, syntax and
@@ -88,8 +91,7 @@ at a time per instance.
 
 ## Rollback
 
-Restore the reader-only revision to keep the earlier A6 assignment out of
-service during rollback.
+Restore the reader-only revision if Talk must be paused during rollback.
 
 ```sh
 gcloud run services update-traffic vlens-a \

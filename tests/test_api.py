@@ -68,7 +68,7 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b'id="quality-4" aria-label="Request strongest reading"', response.data)
         self.assertIn(b'id="owner-badge"', response.data)
         self.assertIn(b'id="app-version"', response.data)
-        self.assertIn(b'v2026-12-07.1', response.data)
+        self.assertIn(b'v2026-12-07.2', response.data)
         self.assertNotIn(b'user-scalable=no', response.data)
         self.assertNotIn(b'maximum-scale=1', response.data)
         self.assertIn(b"const appVersion=$('app-version').textContent.replace(/^v/,'')", response.data)
@@ -330,10 +330,10 @@ class ApiTests(unittest.TestCase):
             "stage_4": "gpt-5.6-sol",
         })
         self.assertEqual(response.get_json()["stage_4"], "manual")
-        self.assertEqual(response.get_json()["app_version"], "2026-12-07.1")
+        self.assertEqual(response.get_json()["app_version"], "2026-12-07.2")
         page = self.client.get("/a/?tester=a3")
         self.addCleanup(page.close)
-        self.assertIn(b'v2026-12-07.1', page.data)
+        self.assertIn(b'v2026-12-07.2', page.data)
 
     def test_old_sol_and_astra_evidence_is_not_current(self) -> None:
         self.assertTrue(_current_reader_stage({
@@ -461,7 +461,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(value["start_url"], "/a/")
         self.assertEqual(value["display"], "standalone")
         self.assertEqual(value["share_target"]["action"], "/a/share-target")
-        self.assertIn(b"const APP_VERSION = '2026-12-07.1'", worker.data)
+        self.assertIn(b"const APP_VERSION = '2026-12-07.2'", worker.data)
         self.assertEqual(value["share_target"]["params"]["files"][0]["name"], "image")
         self.assertEqual(worker.status_code, 200)
         self.assertEqual(manifest.headers["Cache-Control"], "no-cache, max-age=0")
@@ -928,7 +928,7 @@ class ApiTests(unittest.TestCase):
         ).get_json()["items"][2:]
 
         self.assertEqual({item["tester_id"]: item["tester_name"] for item in items}, {
-            "a4": "Selvan", "a5": "Kiran", "a6": "Rupa", "a7": "Akul",
+            "a4": "Selvan", "a5": "Kiran", "a6": "Akul", "a7": "Rupa",
         })
 
     @patch("api.app._store_capture", return_value=False)

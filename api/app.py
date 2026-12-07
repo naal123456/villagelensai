@@ -71,7 +71,7 @@ OPENAI_TRANSLATION_MODEL = os.environ.get("VILLAGELENS_TRANSLATION_MODEL", "gpt-
 OPENAI_STAGE_TWO_ANALYSIS_VERSION = "luna-compact-v1"
 OPENAI_STAGE_THREE_ANALYSIS_VERSION = "terra-ocr-grounded-v4"
 OPENAI_STAGE_FOUR_ANALYSIS_VERSION = "sol-ocr-review-v4"
-APP_VERSION = "2026-12-07.1"
+APP_VERSION = "2026-12-07.2"
 DEFAULT_OCR_LANGUAGES = ("eng", "kan")
 PHOTO_OCR_LANGUAGES = {
     "es-ES": ("spa", "eng"),
@@ -148,8 +148,8 @@ TESTER_NAMES = {
     "a3": "Reviewer",
     "a4": "Selvan",
     "a5": "Kiran",
-    "a6": "Rupa",
-    "a7": "Akul",
+    "a6": "Akul",
+    "a7": "Rupa",
 }
 USAGE_EVENTS = {
     "capture", "word", "line", "translate", "object", "infer", "question",

@@ -47,13 +47,13 @@ class ConversationTests(unittest.TestCase):
                 self.assertEqual(client.get("/api/talk/config").get_json(), {"enabled": False})
             with patch.dict("os.environ", PILOT_ENV):
                 self.assertEqual(client.get("/api/talk/config?tester=a3").get_json(), {"enabled": False})
-                for tester_id in ("a1", "a6"):
+                for tester_id in ("a1", "a7"):
                     enroll(client, tester_id)
-                    self.assertEqual(client.get("/api/talk/config?tester=a7").get_json(), {"enabled": False})
+                    self.assertEqual(client.get("/api/talk/config?tester=a6").get_json(), {"enabled": False})
                 enroll(client, "a3")
                 self.assertEqual(client.get("/api/talk/config").get_json(), {"enabled": True})
                 cookie = client.get_cookie(TALK_PROFILE_COOKIE_NAME, path="/api/talk/")
-                client.set_cookie(TALK_PROFILE_COOKIE_NAME, cookie.value.replace(".a3.", ".a7."), path="/api/talk/")
+                client.set_cookie(TALK_PROFILE_COOKIE_NAME, cookie.value.replace(".a3.", ".a6."), path="/api/talk/")
                 self.assertEqual(client.get("/api/talk/config").get_json(), {"enabled": False})
                 response = client.get("/a/?tester=a3")
                 self.assertEqual(response.status_code, 200)
@@ -79,12 +79,12 @@ class ConversationTests(unittest.TestCase):
             url = "/api/talk/turn?source=ary&target=en"
             self.assertEqual(client.get(url, headers=upgrade).status_code, 401)
             server.assert_not_called()
-            for tester_id, voice in (("a3", NN_VOICE), ("a7", AKUL_VOICE), ("a6", "")):
+            for tester_id, voice in (("a3", NN_VOICE), ("a6", AKUL_VOICE), ("a7", "")):
                 enroll(client, tester_id)
-                self.assertEqual(client.get(url + "&tester=a7", headers=upgrade).status_code, 200)
+                self.assertEqual(client.get(url + "&tester=a6", headers=upgrade).status_code, 200)
                 self.assertEqual(serve.call_args.args[1:3], ("ary", "en"))
                 self.assertEqual(serve.call_args.kwargs["profile_voice_id"], voice)
-            enroll(client, "a7")
+            enroll(client, "a6")
             client.get(url, headers={**upgrade, "Origin": "https://unrelated.example"})
             self.assertEqual(serve.call_args.kwargs["profile_voice_id"], "")
 
