@@ -187,7 +187,36 @@ at a time per instance.
   English and English to Kannada audio, and the Kannada photo reader audio
   endpoint. Physical iPhone testing of this revision remains pending.
 
+## English and Hindi direction correction
+
+- Version `2026-12-07.7` removes recognition language hints for the English
+  and Hindi pair after two Indian-English fixtures were classified as Hindi.
+  The final detected language still has to match the selected pair. The
+  conversation captions show the detected source and translated language.
+- Source `9396bf0`, Cloud Build `ae80ada6-0ca6-4792-b6d7-7f955cf0b7de`,
+  image `gcr.io/villagelensai/vlens-pi-c-test:9396bf0`, digest
+  `sha256:cc13691e51f5a23ba27e7a21d0e9c0810e1968f3061ce4a14cf5462c5175dc0c`.
+- Local checks passed 140 Python tests, 16 JavaScript tests, syntax and
+  compilation checks, and `git diff --check`.
+- Staging candidate `vlens-pi-c-test-00047-say` passed the Chrome check for
+  the Indian-English tea request followed by a Hindi reply. Both captions
+  showed the intended direction and replay audio was available. The
+  temporary tag was removed. Production revision `vlens-a-00099-tzd`
+  receives 100 percent of traffic with the approved runtime limits.
+- The public URL translated both Indian-English test phrases into
+  Devanagari captions with audio and the Hindi reply into English with
+  audio. A separate recognition call classified the generated tea request
+  audio as Hindi. Physical iPhone testing remains pending.
+
 ## Rollback
+
+For a regression in this direction fix, restore version `2026-12-07.6`.
+
+```sh
+gcloud run services update-traffic vlens-a \
+  --project villagelensai --region us-central1 \
+  --to-revisions vlens-a-00098-9h8=100
+```
 
 For a regression in regular reader access, restore version `2026-12-07.5`.
 
