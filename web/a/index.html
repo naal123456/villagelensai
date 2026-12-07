@@ -1233,10 +1233,32 @@
       }
       return direct;
     }
+    function tifinaghDescription(target) {
+      const ids=new Set([target.id,target.line_id,...(target.line_ids||[])].filter(Boolean));
+      const members=new Set(target.ids||[]);
+      for (const word of result?.words||[]) {
+        if (members.has(word.id)&&word.line_id) ids.add(word.line_id);
+      }
+      const interpretation=(result?.transcription_kn||[]).find(line=>
+        /^\s*(?:Tifinagh|Amazigh)\s+(?:text|script|line)\b/i.test(line.text_kn||'')&&
+        (line.line_ids||[]).some(id=>ids.has(id)));
+      if (interpretation) return interpretation.text_kn;
+      if (!/\p{Script=Tifinagh}/u.test(target.text||'')) return '';
+      const translation=contextualTranslation(target);
+      if (translation&&!/\p{Script=Tifinagh}/u.test(translation)) return translation;
+      return englishMode?'Use the whole-image explanation for this Amazigh text.':
+        'ಈ ಅಮಜಿಘ್ ಪಠ್ಯದ ಅರ್ಥಕ್ಕೆ ಪೂರ್ಣ ಚಿತ್ರದ ವಿವರಣೆಯನ್ನು ಕೇಳಿ.';
+    }
     async function readForUser(target,useContext=false) {
       const source=String(target&&target.text||'').trim(); if (!source) return false;
       const request=++readingGeneration; stopSpeechOnly();
       if (activeTranslationController) { activeTranslationController.abort(); activeTranslationController=null; }
+      const tifinagh=tifinaghDescription(target);
+      if (tifinagh) {
+        status.textContent=englishMode?'Amazigh (Tifinagh) meaning':'ಅಮಜಿಘ್ ಪಠ್ಯದ ಅರ್ಥ';
+        activate(target,tifinagh);
+        return speak(tifinagh);
+      }
       const sourceLanguage=sourceLanguageForTarget(target);
       const language=sourceLanguageAnnouncement(source,sourceLanguage);
       const announceLanguage=language.info&&language.info.code!==lastSpokenSourceLanguage;

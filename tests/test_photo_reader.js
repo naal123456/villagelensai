@@ -107,6 +107,25 @@ test('tap reading uses the language of the text line and suppresses duplicate tr
   assert.equal(reader.current.textContent, undefined);
 });
 
+test('a known Tifinagh line reads its English meaning in place of OCR digits', async () => {
+  const spoken = [];
+  const displays = [];
+  const lineId = 'vision-line-1';
+  const reader = readerContext({
+    result: {transcription_kn: [{line_ids: [lineId], text_kn: 'Tifinagh text for “Port”'}]},
+    lineForWord: () => null,
+    activate: (target, text) => displays.push(text),
+    speak: async (...args) => { spoken.push(args); return true; },
+  });
+  await reader.readForUser({line_id: lineId, text: '138'});
+  await reader.readForUser({line_ids: [lineId], text: '° 0 ° 138'}, true);
+  assert.deepEqual(spoken, [['Tifinagh text for “Port”'], ['Tifinagh text for “Port”']]);
+  assert.deepEqual(displays, ['Tifinagh text for “Port”', 'Tifinagh text for “Port”']);
+
+  await reader.readForUser({line_id: 'vision-line-2', text: '138'});
+  assert.deepEqual(spoken[2], ['138', '']);
+});
+
 test('a new action clears out old answers and resets the microphone', () => {
   const micStatus = {hidden: false, textContent: 'Answer ready.', dataset: {state: 'ready'}};
   const current = {textContent: 'Old translation'};
