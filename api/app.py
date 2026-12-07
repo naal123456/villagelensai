@@ -71,7 +71,7 @@ OPENAI_TRANSLATION_MODEL = os.environ.get("VILLAGELENS_TRANSLATION_MODEL", "gpt-
 OPENAI_STAGE_TWO_ANALYSIS_VERSION = "luna-compact-v1"
 OPENAI_STAGE_THREE_ANALYSIS_VERSION = "terra-ocr-grounded-v4"
 OPENAI_STAGE_FOUR_ANALYSIS_VERSION = "sol-ocr-review-v4"
-APP_VERSION = "2026-12-07.3"
+APP_VERSION = "2026-12-07.4"
 DEFAULT_OCR_LANGUAGES = ("eng", "kan")
 PHOTO_OCR_LANGUAGES = {
     "es-ES": ("spa", "eng"),
@@ -531,7 +531,9 @@ required aria-label="Access code"><button type="submit">🔓</button></form>
 <script>(async()=>{{
   const token=new URLSearchParams(location.hash.slice(1)).get('enroll');
   if (!token) return;
-  const nextLane=new URLSearchParams(location.search).get('next')==='c'?'c':'a';
+  const parameters=new URLSearchParams(location.search);
+  const nextLane=parameters.get('next')==='c'?'c':'a';
+  const openTalk=parameters.get('talk')==='1'&&nextLane==='a';
   history.replaceState(null,'','/access');
   const form=document.querySelector('form'),message=document.querySelector('p');
   form.hidden=true; message.textContent='ತೆರೆಯಲಾಗುತ್ತಿದೆ…';
@@ -541,7 +543,7 @@ required aria-label="Access code"><button type="submit">🔓</button></form>
       body:new URLSearchParams({{token,next:nextLane}})}});
     const value=await response.json();
     if (!response.ok) throw new Error('LINK_FAILED');
-    location.replace(value.destination);
+    location.replace(openTalk ? value.destination + '&talk=1' : value.destination);
   }} catch (_) {{
     form.hidden=false; message.textContent='ಲಿಂಕ್ ಕೆಲಸ ಮಾಡಲಿಲ್ಲ. ಮತ್ತೆ ಲಿಂಕ್ ಒತ್ತಿರಿ.';
   }}

@@ -1,4 +1,4 @@
-function initializeTalk({testerId, stop, stopSpeech, preparePlayback, setAudioSessionType, playAudio}) {
+function initializeTalk({testerId, openOnLoad, stop, stopSpeech, preparePlayback, setAudioSessionType, playAudio}) {
   const launcher = document.getElementById('talk-open');
   const panel = document.getElementById('talk-panel');
   const language = document.getElementById('talk-language');
@@ -10,13 +10,20 @@ function initializeTalk({testerId, stop, stopSpeech, preparePlayback, setAudioSe
   const translation = document.getElementById('talk-translation');
   const replay = document.getElementById('talk-replay');
   const turnControls = document.getElementById('talk-turn-controls');
+  const enrollmentForm = document.getElementById('talk-enrollment');
+  const enrollmentLink = document.getElementById('talk-enrollment-link');
+  const enrollmentSubmit = document.getElementById('talk-enrollment-submit');
   const supported = 'WebSocket' in window && 'AudioWorkletNode' in window &&
     (window.AudioContext || window.webkitAudioContext) && navigator.mediaDevices?.getUserMedia;
-  const browserMessage = 'Open VillageLens in Safari with microphone access to use Live Talk.';
+  const browserMessage = 'Use a browser that can access your microphone to start Live Talk.';
+  const enrollmentMessage = `Open your signed ${testerId.toUpperCase()} link in this browser, or paste it here.`;
+  const page = new URL(location.href);
+  const configEndpoint = `/api/talk/config?${new URLSearchParams({tester: testerId})}`;
 
   let turn = null;
   let lastAudio = null;
-  let blockedMessage = '';
+  let enrolled = false;
+  let enrollmentRequired = false;
   const errors = {
     TALK_BUSY: 'Another conversation turn is active. Try again shortly.',
     NO_SPEECH: 'No speech was heard. Try again.',
@@ -149,7 +156,7 @@ function initializeTalk({testerId, stop, stopSpeech, preparePlayback, setAudioSe
   }
 
   async function start(button, from, to) {
-    if (launcher.hidden || blockedMessage) return;
+    if (!enrolled || !supported) return;
     if (turn) {
       if (turn.button === button) finish(turn);
       return;
@@ -181,7 +188,7 @@ function initializeTalk({testerId, stop, stopSpeech, preparePlayback, setAudioSe
       active.stream = stream;
       await resume;
       if (turn !== active) return;
-      await active.context.audioWorklet.addModule('/a/talk-microphone.js?v=2026-12-07.3');
+      await active.context.audioWorklet.addModule('/a/talk-microphone.js?v=2026-12-07.4');
       if (turn !== active) return;
       const endpoint = new URL('/api/talk/turn', location.href);
       endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -197,17 +204,61 @@ function initializeTalk({testerId, stop, stopSpeech, preparePlayback, setAudioSe
     }
   }
 
-  launcher.onclick = () => {
+  function showAvailability() {
+    turnControls.hidden = !enrolled || !supported;
+    enrollmentForm.hidden = !enrollmentRequired;
+    status.textContent = enrollmentRequired ? enrollmentMessage : supported ? '' : browserMessage;
+    if (enrolled && supported) updateButtons();
+  }
+
+  function openTalk() {
     stop();
     if (typeof panel.showModal !== 'function') {
-      window.alert(blockedMessage || browserMessage);
+      window.alert(enrollmentRequired ? enrollmentMessage : browserMessage);
       return;
     }
     panel.showModal();
-    turnControls.hidden = Boolean(blockedMessage);
-    if (blockedMessage) status.textContent = blockedMessage;
-    else updateButtons();
+    showAvailability();
+  }
+
+  async function readConfig() {
+    const response = await fetch(configEndpoint, {cache: 'no-store'});
+    return response.ok ? response.json() : null;
+  }
+
+  enrollmentForm.onsubmit = async event => {
+    event.preventDefault();
+    if (!enrollmentRequired || enrollmentSubmit.disabled) return;
+    let token = '';
+    try {
+      const link = new URL(enrollmentLink.value.trim());
+      if (link.origin === page.origin && link.pathname === '/access' && !link.username && !link.password) {
+        token = new URLSearchParams(link.hash.slice(1)).get('enroll') || '';
+      }
+    } catch (_) {}
+    if (!token.startsWith(`${testerId}.`)) {
+      status.textContent = `Paste the full signed ${testerId.toUpperCase()} VillageLens link.`;
+      return;
+    }
+    enrollmentSubmit.disabled = true;
+    status.textContent = 'Activating Live Talk…';
+    try {
+      const response = await fetch('/access/link', {
+        method: 'POST', body: new URLSearchParams({token}), cache: 'no-store',
+      });
+      if (!response.ok || !(await readConfig())?.enabled) throw new Error();
+      enrolled = true;
+      enrollmentRequired = false;
+      enrollmentLink.value = '';
+      if (panel.open) showAvailability();
+    } catch (_) {
+      if (panel.open) status.textContent = 'Could not activate Live Talk. Check your signed link and try again.';
+    } finally {
+      enrollmentSubmit.disabled = false;
+    }
   };
+
+  launcher.onclick = openTalk;
   language.onchange = updateButtons;
   mine.onclick = () => start(mine, 'en', language.value);
   theirs.onclick = () => start(theirs, language.value, 'en');
@@ -222,22 +273,22 @@ function initializeTalk({testerId, stop, stopSpeech, preparePlayback, setAudioSe
     translation.textContent = '';
     replay.hidden = true;
     status.textContent = '';
+    enrollmentLink.value = '';
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && turn) end(turn, 'Conversation paused. Start a new turn to continue.');
   });
   window.addEventListener('pagehide', () => { if (turn) end(turn); });
-  const query = new URLSearchParams({tester: testerId});
-  fetch(`/api/talk/config?${query}`, {cache: 'no-store'}).then(response => response.ok ? response.json() : null)
-    .then(config => {
-      if (config?.enrollment_required) {
-        blockedMessage = `Open your signed ${testerId.toUpperCase()} enrollment link in Safari on this phone, then tap Live Talk in that tab.`;
-      } else if (config?.enabled) {
-        blockedMessage = supported ? '' : browserMessage;
-      } else {
-        return;
-      }
-      launcher.hidden = false;
-      launcher.parentElement.classList.add('has-live-talk');
-    }).catch(() => {});
+  readConfig().then(config => {
+    enrolled = config?.enabled === true;
+    enrollmentRequired = config?.enrollment_required === true;
+    if (!enrolled && !enrollmentRequired) return;
+    launcher.hidden = false;
+    launcher.parentElement.classList.add('has-live-talk');
+    if (openOnLoad && enrolled) openTalk();
+  }).catch(() => {});
+  if (openOnLoad) {
+    page.searchParams.delete('talk');
+    history.replaceState(null, '', page.pathname + page.search + page.hash);
+  }
 }

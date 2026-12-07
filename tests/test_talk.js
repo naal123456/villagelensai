@@ -28,12 +28,14 @@ test('worklet transmits bounded 16 kHz little-endian PCM and flushes the last sa
   assert.equal(microphone.process([[new Float32Array(4800)]]), false);
 });
 
-async function talkHarness(config, {workletAvailable = true} = {}) {
+async function talkHarness(config, {workletAvailable = true, openOnLoad = false, acceptLink = true} = {}) {
   const elements = new Map();
   const sockets = [];
   const worklets = [];
   const played = [];
   const timers = new Map();
+  const enrollments = [];
+  const replacedUrls = [];
   let stoppedTracks = 0;
   let contextsClosed = 0;
   let timerId = 0;
@@ -80,9 +82,16 @@ async function talkHarness(config, {workletAvailable = true} = {}) {
       getTracks: () => [{stop() { stoppedTracks++; }}],
     })}},
     document: {getElementById: element, addEventListener() {}},
-    location: {href: 'https://villagelensai.com/a/?tester=a3', protocol: 'https:'},
+    location: {href: 'https://villagelensai.com/a/?tester=a3' + (openOnLoad ? '&talk=1' : ''), protocol: 'https:'},
+    history: {replaceState: (_state, _title, url) => replacedUrls.push(url)},
     AudioWorkletNode: Worklet, WebSocket: Socket, URL, URLSearchParams, ArrayBuffer,
-    fetch: async endpoint => {
+    fetch: async (endpoint, options) => {
+      if (endpoint === '/access/link') {
+        assert.equal(options.method, 'POST');
+        enrollments.push(options.body.get('token'));
+        if (acceptLink) config = {enabled: true};
+        return {ok: acceptLink};
+      }
       assert.equal(endpoint, '/api/talk/config?tester=a3');
       return {ok: true, json: async () => config};
     },
@@ -91,11 +100,12 @@ async function talkHarness(config, {workletAvailable = true} = {}) {
   });
   vm.runInContext(readScript('talk.js'), context);
   context.initializeTalk({
-    testerId: 'a3', stop() {}, stopSpeech() {}, preparePlayback() {}, setAudioSessionType() {},
+    testerId: 'a3', openOnLoad, stop() {}, stopSpeech() {}, preparePlayback() {}, setAudioSessionType() {},
     playAudio: async bytes => { played.push(bytes); return true; },
   });
   await new Promise(resolve => setImmediate(resolve));
-  return {element, sockets, worklets, played, timers, stopped: () => stoppedTracks, closed: () => contextsClosed};
+  return {element, sockets, worklets, played, timers, enrollments, replacedUrls,
+          stopped: () => stoppedTracks, closed: () => contextsClosed};
 }
 
 test('disabled conversation leaves the launcher hidden', async () => {
@@ -109,9 +119,52 @@ test('pilot browsers awaiting enrollment can find Live Talk and get the next ste
   assert.equal(app.element('talk-open').hidden, false);
   app.element('talk-open').onclick();
   assert.equal(app.element('talk-panel').open, true);
-  assert.match(app.element('talk-status').textContent, /signed A3 enrollment link in Safari/);
+  assert.match(app.element('talk-status').textContent, /signed A3 link in this browser/);
+  assert.equal(app.element('talk-enrollment').hidden, false);
   assert.equal(app.element('talk-turn-controls').hidden, true);
   await app.element('talk-mine').onclick();
+  assert.equal(app.sockets.length, 0);
+});
+
+test('a pasted same-site link activates Talk without leaving the dialog', async () => {
+  const app = await talkHarness({enabled: false, enrollment_required: true});
+  app.element('talk-open').onclick();
+  const link = app.element('talk-enrollment-link');
+  const form = app.element('talk-enrollment');
+  const submit = () => form.onsubmit({preventDefault() {}});
+  for (const badLink of [
+    'https://other.example/access#enroll=a3.example-token',
+    'https://villagelensai.com/access#enroll=a7.other-profile',
+  ]) {
+    link.value = badLink;
+    await submit();
+    assert.deepEqual(app.enrollments, []);
+  }
+  link.value = 'https://villagelensai.com/access?talk=1#enroll=a3.example-token';
+  await submit();
+  assert.deepEqual(app.enrollments, ['a3.example-token']);
+  assert.equal(link.value, '');
+  assert.equal(form.hidden, true);
+  assert.equal(app.element('talk-panel').open, true);
+  assert.equal(app.element('talk-turn-controls').hidden, false);
+  assert.equal(app.sockets.length, 0);
+});
+
+test('a rejected enrollment keeps the form available for retry', async () => {
+  const app = await talkHarness({enabled: false, enrollment_required: true}, {acceptLink: false});
+  app.element('talk-open').onclick();
+  app.element('talk-enrollment-link').value = 'https://villagelensai.com/access#enroll=a3.rejected';
+  await app.element('talk-enrollment').onsubmit({preventDefault() {}});
+  assert.match(app.element('talk-status').textContent, /Could not activate/);
+  assert.equal(app.element('talk-enrollment-submit').disabled, false);
+  assert.equal(app.element('talk-turn-controls').hidden, true);
+});
+
+test('a one-tap Talk link opens the enrolled dialog without starting recording', async () => {
+  const app = await talkHarness({enabled: true}, {openOnLoad: true});
+  assert.deepEqual(app.replacedUrls, ['/a/?tester=a3']);
+  assert.equal(app.element('talk-panel').open, true);
+  assert.equal(app.element('talk-turn-controls').hidden, false);
   assert.equal(app.sockets.length, 0);
 });
 
@@ -119,7 +172,7 @@ test('Live Talk explains unsupported browser audio instead of hiding the button'
   const app = await talkHarness({enabled: true}, {workletAvailable: false});
   assert.equal(app.element('talk-open').hidden, false);
   app.element('talk-open').onclick();
-  assert.match(app.element('talk-status').textContent, /Safari with microphone access/);
+  assert.match(app.element('talk-status').textContent, /browser that can access your microphone/);
   assert.equal(app.element('talk-turn-controls').hidden, true);
   await app.element('talk-mine').onclick();
   assert.equal(app.sockets.length, 0);

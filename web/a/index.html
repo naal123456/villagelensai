@@ -65,6 +65,9 @@
     #talk-panel header { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 12px; }
     #talk-panel h2 { margin: 0; font-size: 1.25rem; }
     #talk-panel button { padding: 7px 11px; font-size: 1rem; }
+    #talk-enrollment { text-align: left; }
+    #talk-enrollment input { display: block; width: 100%; min-height: 44px; margin: 4px 0 8px; padding: 6px;
+      border: 1px solid #52606d; border-radius: 8px; background: #26323b; color: white; font: inherit; }
     #talk-language { display: block; width: 100%; min-height: 44px; margin: 4px 0 12px; padding: 6px;
       border: 1px solid #52606d; border-radius: 8px; background: #26323b; color: white; font: inherit; }
     .talk-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
@@ -207,7 +210,7 @@
         <span class="bar" id="quality-1"></span><span class="bar" id="quality-2"></span>
         <span class="bar" id="quality-3"></span><button class="bar" id="quality-4" aria-label="Request strongest reading" data-tip="Request strongest reading"></button>
         <span id="quality-timer">—</span>
-        <span id="app-version" aria-label="Tester and app version">v2026-12-07.3</span>
+        <span id="app-version" aria-label="Tester and app version">v2026-12-07.4</span>
       </div>
       <p id="mic-status" role="status" aria-live="assertive" hidden></p>
       <label id="photo-language-label" hidden>New photo language
@@ -323,6 +326,11 @@
   </section>
   <dialog id="talk-panel" aria-labelledby="talk-title">
     <header><h2 id="talk-title">Live Talk</h2><button id="talk-close" type="button">Close</button></header>
+    <form id="talk-enrollment" method="dialog" hidden>
+      <label for="talk-enrollment-link">Your signed enrollment link</label>
+      <input id="talk-enrollment-link" type="url" autocomplete="off" spellcheck="false" required>
+      <button id="talk-enrollment-submit" type="submit">Activate Live Talk</button>
+    </form>
     <div id="talk-turn-controls">
       <label for="talk-language">Other speaker’s language</label>
       <select id="talk-language">
@@ -343,7 +351,7 @@
     </dl>
     <button id="talk-replay" type="button" hidden>Replay translation</button>
   </dialog>
-  <script src="/a/talk.js?v=2026-12-07.3"></script>
+  <script src="/a/talk.js?v=2026-12-07.4"></script>
   <script>
     const $ = id => document.getElementById(id);
     const initialParameters=new URLSearchParams(location.search);
@@ -2762,7 +2770,8 @@
       if (!$('talk-panel').open) unlockAudioPlayback(event);
     },{capture:true,passive:true});
     if (typeof initializeTalk==='function') {
-      initializeTalk({testerId,stop,stopSpeech:stopSpeechOnly,preparePlayback:unlockAudioPlayback,
+      initializeTalk({testerId,openOnLoad:initialParameters.get('talk')==='1',
+        stop,stopSpeech:stopSpeechOnly,preparePlayback:unlockAudioPlayback,
         setAudioSessionType,playAudio:playTalkAudio});
     }
     document.addEventListener('visibilitychange',async()=>{
