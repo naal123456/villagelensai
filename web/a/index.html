@@ -16,7 +16,8 @@
     .controls { position: sticky; top: 0; z-index: 4; padding: 5px 0 4px; background: rgba(16,20,24,.96); }
     .toolbar { display: grid; gap: 5px; margin-bottom: 5px; }
     .touch-toolbar { grid-template-columns: repeat(5, 1fr); }
-    .action-toolbar { grid-template-columns: repeat(6, 1fr); }
+    .action-toolbar { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .action-toolbar.has-live-talk { grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(54px, 1fr); }
     button { min-height: 43px; border: 2px solid #52606d; border-radius: 10px; background: #26323b;
       color: white; font-size: 1.3rem; touch-action: manipulation; }
     #camera { background: #9a4f05; border-color: #ffb052; font-size: 1.7rem; }
@@ -56,7 +57,8 @@
     #photo-language-label { margin: 4px auto 0; color: #c7d1da; font-size: .85rem; }
     #photo-language { min-height: 44px; margin-left: 4px; padding: 4px 8px; border: 1px solid #52606d;
       border-radius: 8px; background: #26323b; color: white; font: inherit; }
-    #talk-open { margin-left: 6px; padding: 4px 13px; font-size: .9rem; }
+    #talk-open { padding: 3px; background: #174b5f; border-color: #62d7ff;
+      font-size: .85rem; font-weight: 750; line-height: 1.1; }
     #talk-panel { width: min(calc(100% - 24px), 28rem); max-height: 85vh; overflow: auto; padding: 16px;
       border: 1px solid #52606d; border-radius: 14px; background: #182129; color: #f5f7fa; }
     #talk-panel::backdrop { background: rgba(0,0,0,.65); }
@@ -120,10 +122,9 @@
     .turn .question { color: #b8dff0; }
     .turn .answer { color: white; cursor: pointer; }
     .note { color: #9fb3c8; font-size: .8rem; margin: 6px 0; }
-    #install, #ask { background: #176c42; border-color: #55c98a; }
+    #ask { background: #176c42; border-color: #55c98a; }
     #ask.active, #ask.working { border-color: #62d7ff; background: #174b5f; }
     #ask.recording { border-color: #ff8a8a; background: #7a2020; animation: working .6s infinite alternate; }
-    #install[hidden] { display: none; }
     #camera-guide { position: fixed; inset: 0; z-index: 30; display: grid; grid-template-rows: 1fr auto;
       background: #050708; color: white; }
     #camera-guide[hidden] { display: none; }
@@ -200,13 +201,13 @@
         <button id="select-object" aria-label="Select an object for information" data-tip="Select object">◎</button>
         <button id="infer-global" aria-label="Explain the whole image" data-tip="Explain image">💡</button>
         <button id="ask" aria-label="Ask a spoken question about this image" data-tip="Ask">🎤</button>
-        <button id="install" aria-label="Add VillageLens to the Home Screen" data-tip="Add to Home Screen">📲</button>
+        <button id="talk-open" type="button" data-tip="Live voice translation" hidden>Live Talk</button>
       </nav>
       <div class="quality" aria-label="Reading confidence">
         <span class="bar" id="quality-1"></span><span class="bar" id="quality-2"></span>
         <span class="bar" id="quality-3"></span><button class="bar" id="quality-4" aria-label="Request strongest reading" data-tip="Request strongest reading"></button>
         <span id="quality-timer">—</span>
-        <span id="app-version" aria-label="Tester and app version">v2026-12-07.2</span>
+        <span id="app-version" aria-label="Tester and app version">v2026-12-07.3</span>
       </div>
       <p id="mic-status" role="status" aria-live="assertive" hidden></p>
       <label id="photo-language-label" hidden>New photo language
@@ -219,7 +220,6 @@
           <option value="fr-FR">French</option>
         </select>
       </label>
-      <button id="talk-open" type="button" hidden>Talk</button>
     </section>
     <div class="gallery" aria-label="Saved pages">
       <button id="previous" aria-label="Previous page" data-tip="Previous page">‹</button>
@@ -253,7 +253,6 @@
         <button data-help="language"><strong>ಕ / EN</strong><span>ಭಾಷೆ</span></button>
         <button data-help="meaning"><strong>◎ / 💡</strong><span>ಭಾಗ ಅಥವಾ ಸಂಪೂರ್ಣ ಅರ್ಥ</span></button>
         <button data-help="question"><strong>🎤</strong><span>ಪ್ರಶ್ನೆ ಕೇಳಿ</span></button>
-        <button data-help="install"><strong>📲</strong><span>ಫೋನ್‌ನಲ್ಲಿ ಉಳಿಸಿ</span></button>
       </div>
     </section>
     <div class="stage" id="stage">
@@ -323,17 +322,19 @@
     </div>
   </section>
   <dialog id="talk-panel" aria-labelledby="talk-title">
-    <header><h2 id="talk-title">Talk</h2><button id="talk-close" type="button">Close</button></header>
-    <label for="talk-language">Other speaker’s language</label>
-    <select id="talk-language">
-      <option value="es">Spanish (Spain)</option>
-      <option value="pt">Portuguese (Portugal)</option>
-      <option value="ary">Darija</option>
-      <option value="fr">French</option>
-    </select>
-    <div class="talk-actions">
-      <button id="talk-mine" type="button">I speak English</button>
-      <button id="talk-theirs" type="button">They speak Spanish</button>
+    <header><h2 id="talk-title">Live Talk</h2><button id="talk-close" type="button">Close</button></header>
+    <div id="talk-turn-controls">
+      <label for="talk-language">Other speaker’s language</label>
+      <select id="talk-language">
+        <option value="es">Spanish (Spain)</option>
+        <option value="pt">Portuguese (Portugal)</option>
+        <option value="ary">Darija</option>
+        <option value="fr">French</option>
+      </select>
+      <div class="talk-actions">
+        <button id="talk-mine" type="button">I speak English</button>
+        <button id="talk-theirs" type="button">They speak Spanish</button>
+      </div>
     </div>
     <p id="talk-status" role="status"></p>
     <dl id="talk-captions" hidden>
@@ -342,7 +343,7 @@
     </dl>
     <button id="talk-replay" type="button" hidden>Replay translation</button>
   </dialog>
-  <script src="/a/talk.js?v=2026-12-07.2"></script>
+  <script src="/a/talk.js?v=2026-12-07.3"></script>
   <script>
     const $ = id => document.getElementById(id);
     const initialParameters=new URLSearchParams(location.search);
@@ -399,7 +400,7 @@
       'fr-FR':{name:'French',kn:'ಫ್ರೆಂಚ್'},
     };
     const controlIds=['mode-word','mode-sentence','mode-translate','photos','camera','play-words','play-sentences',
-      'select-object','infer-global','ask','install'];
+      'select-object','infer-global','ask'];
     const meaningFields=['summary_kn','brief_spoken_kn','detailed_spoken_kn','scene_type','objects',
       'what_is_it_kn','what_it_does_kn','important_points_kn','action_needed_kn','warning_kn','uncertainty_kn',
       'transcription_kn','spoken_sections','verified_regions','calendar','primary_text','translation_coverage',
@@ -447,7 +448,7 @@
       $('welcome-camera').querySelector('small').textContent='Camera';
       $('welcome-photos').querySelector('small').textContent='Photos';
       const labels={word:['A','One word'],sentence:['A B C','One line'],language:['EN / ಕ','Change language'],
-        meaning:['◎ / 💡','Selected area or whole meaning'],question:['🎤','Ask a question'],install:['📲','Add to Home Screen']};
+        meaning:['◎ / 💡','Selected area or whole meaning'],question:['🎤','Ask a question']};
       document.querySelectorAll('#welcome-help [data-help]').forEach(button=>{
         const [icon,label]=labels[button.dataset.help]; button.querySelector('strong').textContent=icon;
         button.querySelector('span').textContent=label;
@@ -459,7 +460,7 @@
       const aria={
         'mode-word':'Touch one word','mode-sentence':'Touch one sentence','play-words':'Read every word',
         'play-sentences':'Read every sentence','select-object':'Select an area to read and explain',
-        'infer-global':'Explain the whole image','ask':'Ask a spoken question','install':'Add VillageLens to the Home Screen',
+        'infer-global':'Explain the whole image','ask':'Ask a spoken question',
         'photos':'Choose a photo from this phone','camera':'Take a picture','previous':'Previous saved image','next':'Next saved image','stop':'Stop reading',
       };
       Object.entries(aria).forEach(([id,label])=>$(id).setAttribute('aria-label',label));
@@ -471,12 +472,11 @@
         'mode-word':'ಒಂದು ಪದವನ್ನು ಸ್ಪರ್ಶಿಸಿ','mode-sentence':'ಒಂದು ವಾಕ್ಯವನ್ನು ಸ್ಪರ್ಶಿಸಿ',
         'mode-translate':'ಭಾಷೆ ಕನ್ನಡ. ಇಂಗ್ಲಿಷ್‌ಗೆ ಬದಲಿಸಲು ಸ್ಪರ್ಶಿಸಿ','play-words':'ಎಲ್ಲ ಪದಗಳನ್ನು ಓದಿ',
         'play-sentences':'ಎಲ್ಲ ವಾಕ್ಯಗಳನ್ನು ಓದಿ','select-object':'ಒಂದು ಭಾಗವನ್ನು ಆಯ್ಕೆ ಮಾಡಿ ಓದಿ ಅರ್ಥ ಹೇಳಿ',
-        'infer-global':'ಸಂಪೂರ್ಣ ಚಿತ್ರದ ಅರ್ಥ ಹೇಳಿ','ask':'ಮಾತಿನಲ್ಲಿ ಪ್ರಶ್ನೆ ಕೇಳಿ','install':'ವಿಲೇಜ್‌ಲೆನ್ಸ್ ಅನ್ನು ಫೋನ್‌ನಲ್ಲಿ ಉಳಿಸಿ',
+        'infer-global':'ಸಂಪೂರ್ಣ ಚಿತ್ರದ ಅರ್ಥ ಹೇಳಿ','ask':'ಮಾತಿನಲ್ಲಿ ಪ್ರಶ್ನೆ ಕೇಳಿ',
         'photos':'ಫೋನ್‌ನಿಂದ ಚಿತ್ರ ಆಯ್ಕೆ ಮಾಡಿ','camera':'ಚಿತ್ರ ತೆಗೆಯಿರಿ','previous':'ಹಿಂದಿನ ಉಳಿಸಿದ ಚಿತ್ರ','next':'ಮುಂದಿನ ಉಳಿಸಿದ ಚಿತ್ರ','stop':'ಓದುವುದನ್ನು ನಿಲ್ಲಿಸಿ',
       };
       Object.entries(aria).forEach(([id,label])=>$(id).setAttribute('aria-label',label));
       $('mode-translate').dataset.tip='ಭಾಷೆ: ಕನ್ನಡ';
-      $('install').dataset.tip='ಮುಖಪುಟಕ್ಕೆ ಸೇರಿಸಿ';
       const corners={nw:'ಮೇಲಿನ ಎಡ ಮೂಲೆ ಬದಲಿಸಿ',ne:'ಮೇಲಿನ ಬಲ ಮೂಲೆ ಬದಲಿಸಿ',sw:'ಕೆಳಗಿನ ಎಡ ಮೂಲೆ ಬದಲಿಸಿ',se:'ಕೆಳಗಿನ ಬಲ ಮೂಲೆ ಬದಲಿಸಿ'};
       document.querySelectorAll('.camera-resize').forEach(handle=>handle.setAttribute('aria-label',corners[handle.dataset.corner]));
     }
@@ -687,14 +687,12 @@
         language:'This button changes all menus, meanings, and answers between English and Kannada.',
         meaning:'Touch the circle to choose one area. Touch the light bulb to understand the whole image.',
         question:'Touch the microphone, ask any question in any language, then touch it again. The answer is in English.',
-        install:'Touch this button to keep VillageLens on the phone home screen.',
       }:{
         word:'ಅ ಬಟನ್ ಒತ್ತಿ, ನಂತರ ಒಂದು ಪದವನ್ನು ಸ್ಪರ್ಶಿಸಿ. ಮೊದಲು ಕಾಣುವ ಪದವನ್ನು ಓದಿ, ಬೇಕಾದರೆ ಕನ್ನಡ ಅರ್ಥ ಹೇಳುತ್ತದೆ.',
         sentence:'ಅ ಆ ಇ ಬಟನ್ ಒತ್ತಿ, ನಂತರ ಒಂದು ಸಾಲನ್ನು ಸ್ಪರ್ಶಿಸಿ. ಮೊದಲು ಕಾಣುವ ಸಾಲನ್ನು ಓದಿ, ನಂತರ ಕನ್ನಡ ಅರ್ಥ ಹೇಳುತ್ತದೆ.',
         language:'ಈ ಬಟನ್ ಮೆನು, ಅರ್ಥ ಮತ್ತು ಉತ್ತರದ ಭಾಷೆಯನ್ನು ಕನ್ನಡ ಅಥವಾ ಇಂಗ್ಲಿಷ್‌ಗೆ ಬದಲಿಸುತ್ತದೆ.',
         meaning:'ವೃತ್ತವನ್ನು ಒತ್ತಿ ಒಂದು ಭಾಗವನ್ನು ಆಯ್ಕೆ ಮಾಡಿ. ಬಲ್ಬ್ ಒತ್ತಿ ಸಂಪೂರ್ಣ ಚಿತ್ರದ ಅರ್ಥ ಕೇಳಿ.',
         question:'ಮೈಕ್ ಒತ್ತಿ ಯಾವುದೇ ಭಾಷೆಯಲ್ಲಿ ಪ್ರಶ್ನೆ ಕೇಳಿ. ಮತ್ತೆ ಮೈಕ್ ಒತ್ತಿ. ಉತ್ತರ ಕನ್ನಡದಲ್ಲಿ ಬರುತ್ತದೆ.',
-        install:'ಈ ಬಟನ್ ಒತ್ತಿ ವಿಲೇಜ್‌ಲೆನ್ಸ್ ಅನ್ನು ಫೋನ್ ಮುಖಪುಟದಲ್ಲಿ ಉಳಿಸಿ.',
       };
       await speakRaw(messages[kind]||'');
     }
@@ -2763,8 +2761,8 @@
     document.addEventListener('click',event=>{
       if (!$('talk-panel').open) unlockAudioPlayback(event);
     },{capture:true,passive:true});
-    if (englishMode&&typeof initializeTalk==='function') {
-      initializeTalk({stop,stopSpeech:stopSpeechOnly,preparePlayback:unlockAudioPlayback,
+    if (typeof initializeTalk==='function') {
+      initializeTalk({testerId,stop,stopSpeech:stopSpeechOnly,preparePlayback:unlockAudioPlayback,
         setAudioSessionType,playAudio:playTalkAudio});
     }
     document.addEventListener('visibilitychange',async()=>{
@@ -2779,34 +2777,6 @@
     stage.addEventListener('pointermove',imagePointerMove);
     stage.addEventListener('pointerup',imagePointerEnd);
     stage.addEventListener('pointercancel',imagePointerEnd);
-    const isStandalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
-    if (isStandalone) $('install').hidden=true;
-    let installPrompt=null;
-    window.addEventListener('beforeinstallprompt',event=>{
-      event.preventDefault(); installPrompt=event;
-    });
-    $('install').onclick=async()=>{
-      stop(); activeControl='install'; $('install').classList.add('active'); working('install',true);
-      let message;
-      if (installPrompt) {
-        const prompt=installPrompt; installPrompt=null; await prompt.prompt();
-        const choice=await prompt.userChoice;
-        const accepted=choice&&choice.outcome==='accepted';
-        message=englishMode?
-          (accepted?'Added to your Home Screen.':'Installation cancelled. Tap the Home Screen button to try again.'):
-          (accepted?'ಮುಖಪುಟಕ್ಕೆ ಸೇರಿಸಲಾಗಿದೆ.':'ಸ್ಥಾಪನೆ ರದ್ದಾಗಿದೆ. ಮತ್ತೆ ಮುಖಪುಟದ ಬಟನ್ ಒತ್ತಿರಿ.');
-      } else {
-        const ios=/iPad|iPhone|iPod/.test(navigator.userAgent);
-        message=englishMode?
-          (ios?'In Safari, tap Share, then Add to Home Screen.':'In Chrome, open the menu and choose Add to Home screen.'):
-          (ios?'ಸಫಾರಿಯಲ್ಲಿ ಶೇರ್ ಬಟನ್ ಒತ್ತಿ. ನಂತರ ಆಡ್ ಟು ಹೋಮ್ ಸ್ಕ್ರೀನ್ ಆಯ್ಕೆ ಮಾಡಿ.':
-            'ಕ್ರೋಮ್ ಮೆನು ಒತ್ತಿ. ನಂತರ ಆಡ್ ಟು ಹೋಮ್ ಸ್ಕ್ರೀನ್ ಆಯ್ಕೆ ಮಾಡಿ.');
-      }
-      status.textContent=message;
-      speakRaw(message);
-      finishAction('install');
-    };
-    window.addEventListener('appinstalled',()=>{ $('install').hidden=true; installPrompt=null; });
     window.addEventListener('pagehide',()=>{ closeGuidedCamera(); closePiCamera(); if (piSocket) piSocket.close(); });
 
     async function loadSharedImage() {

@@ -1,6 +1,6 @@
 const SHARED_IMAGE = '/a/shared-image';
 const SHARED_CACHE = 'villagelens-shared-image-v1';
-const APP_VERSION = '2026-12-07.2';
+const APP_VERSION = '2026-12-07.3';
 
 self.addEventListener('install', event => {
   event.waitUntil(self.skipWaiting());

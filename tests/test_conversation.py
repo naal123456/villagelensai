@@ -44,17 +44,21 @@ class ConversationTests(unittest.TestCase):
             self.assertEqual(client.get("/api/talk/config").status_code, 401)
             self.assertEqual(client.post("/access", data={"tester": "a3", "code": "test-code"}).status_code, 303)
             with patch.dict("os.environ", {"VILLAGELENS_TALK_ENABLED": "0"}):
-                self.assertEqual(client.get("/api/talk/config").get_json(), {"enabled": False})
-            with patch.dict("os.environ", PILOT_ENV):
                 self.assertEqual(client.get("/api/talk/config?tester=a3").get_json(), {"enabled": False})
+            with patch.dict("os.environ", PILOT_ENV):
+                needs_enrollment = {"enabled": False, "enrollment_required": True}
+                self.assertEqual(client.get("/api/talk/config?tester=a3").get_json(), needs_enrollment)
                 for tester_id in ("a1", "a7"):
                     enroll(client, tester_id)
-                    self.assertEqual(client.get("/api/talk/config?tester=a6").get_json(), {"enabled": False})
+                    self.assertEqual(client.get(f"/api/talk/config?tester={tester_id}").get_json(), {"enabled": False})
+                    self.assertEqual(client.get("/api/talk/config?tester=a6").get_json(), needs_enrollment)
                 enroll(client, "a3")
                 self.assertEqual(client.get("/api/talk/config").get_json(), {"enabled": True})
+                self.assertEqual(client.get("/api/talk/config?tester=a3").get_json(), {"enabled": True})
+                self.assertEqual(client.get("/api/talk/config?tester=a6").get_json(), needs_enrollment)
                 cookie = client.get_cookie(TALK_PROFILE_COOKIE_NAME, path="/api/talk/")
                 client.set_cookie(TALK_PROFILE_COOKIE_NAME, cookie.value.replace(".a3.", ".a6."), path="/api/talk/")
-                self.assertEqual(client.get("/api/talk/config").get_json(), {"enabled": False})
+                self.assertEqual(client.get("/api/talk/config?tester=a3").get_json(), needs_enrollment)
                 response = client.get("/a/?tester=a3")
                 self.assertEqual(response.status_code, 200)
                 response.close()

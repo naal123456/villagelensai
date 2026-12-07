@@ -71,7 +71,7 @@ OPENAI_TRANSLATION_MODEL = os.environ.get("VILLAGELENS_TRANSLATION_MODEL", "gpt-
 OPENAI_STAGE_TWO_ANALYSIS_VERSION = "luna-compact-v1"
 OPENAI_STAGE_THREE_ANALYSIS_VERSION = "terra-ocr-grounded-v4"
 OPENAI_STAGE_FOUR_ANALYSIS_VERSION = "sol-ocr-review-v4"
-APP_VERSION = "2026-12-07.2"
+APP_VERSION = "2026-12-07.3"
 DEFAULT_OCR_LANGUAGES = ("eng", "kan")
 PHOTO_OCR_LANGUAGES = {
     "es-ES": ("spa", "eng"),
@@ -2150,21 +2150,26 @@ def _synthesize_speech(text: str, language: str = "kn-IN") -> bytes:
     return bytes(response.audio_content)
 
 
-def _talk_profile_voice() -> str:
+def _talk_tester() -> str | None:
     if not _access_configured():
-        return ""
-    tester_id = _verify_access_token(request.cookies.get(TALK_PROFILE_COOKIE_NAME, ""), profile=True)
-    return talk_profile_voice(tester_id)
+        return None
+    return _verify_access_token(request.cookies.get(TALK_PROFILE_COOKIE_NAME, ""), profile=True)
 
 
 @app.get("/api/talk/config")
 def talk_config() -> Response:
-    return jsonify(enabled=bool(_talk_profile_voice()))
+    enrolled = _talk_tester()
+    selected = request.args.get("tester", enrolled or "").strip().lower()
+    if not _access_configured() or not talk_profile_voice(selected):
+        return jsonify(enabled=False)
+    if selected != enrolled:
+        return jsonify(enabled=False, enrollment_required=True)
+    return jsonify(enabled=True)
 
 
 @sock.route("/api/talk/turn")
 def talk_turn(socket: Any) -> None:
-    voice = _talk_profile_voice() if talk_same_origin(request.headers.get("Origin", ""), request.host) else ""
+    voice = talk_profile_voice(_talk_tester()) if talk_same_origin(request.headers.get("Origin", ""), request.host) else ""
     serve_turn(
         socket, request.args.get("source", ""), request.args.get("target", ""),
         profile_voice_id=voice, model=OPENAI_TRANSLATION_MODEL, response_text=_openai_output_text,

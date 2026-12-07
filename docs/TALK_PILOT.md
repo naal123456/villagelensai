@@ -1,6 +1,6 @@
 # Two-way Talk pilot
 
-Talk is a separate English-mode control for conversation without a photo.
+Live Talk is in the reading toolbar immediately after the photo question mic.
 Choose Spanish from Spain, European Portuguese, Moroccan Arabic (Darija),
 or French. Tap the button for the person speaking, then tap again to
 translate. The turn also ends after 15 seconds. The app shows what it heard
@@ -17,10 +17,10 @@ Photo questions continue through the existing image and microphone path.
 ## Pilot configuration
 
 Talk is disabled by default. The pilot uses the existing VillageLens access
-gate and requires a signed A3 or A6 enrollment link. To enable Talk on an
-already installed phone, open its assigned passwordless link again, then
-open the reader in English mode. A regular reader access cookie remains
-valid for photos. Set the following on the server.
+gate and requires a signed A3 or A6 enrollment link. If the browser has
+reader access and needs Talk enrollment, Live Talk displays instructions to
+reopen the signed link in Safari on the phone. Talk uses English as one side
+of the conversation in either reader language. Set the following on the server.
 
 | Setting | Value |
 | --- | --- |

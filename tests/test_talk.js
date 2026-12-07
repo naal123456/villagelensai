@@ -28,7 +28,7 @@ test('worklet transmits bounded 16 kHz little-endian PCM and flushes the last sa
   assert.equal(microphone.process([[new Float32Array(4800)]]), false);
 });
 
-async function talkHarness(enabled) {
+async function talkHarness(config, {workletAvailable = true} = {}) {
   const elements = new Map();
   const sockets = [];
   const worklets = [];
@@ -40,7 +40,7 @@ async function talkHarness(enabled) {
   function element(id) {
     if (!elements.has(id)) {
       elements.set(id, {
-        hidden: true, open: false, listeners: {},
+        hidden: true, open: false, listeners: {}, parentElement: {classList: {add() {}}},
         value: 'pt', selectedOptions: [{textContent: 'Portuguese (Portugal)'}],
         addEventListener(kind, fn) { this.listeners[kind] = fn; },
         showModal() { this.open = true; },
@@ -74,20 +74,24 @@ async function talkHarness(enabled) {
     disconnect() {}
   }
   const context = vm.createContext({
-    window: {WebSocket: Socket, AudioWorkletNode: Worklet, AudioContext, addEventListener() {}},
+    window: {WebSocket: Socket, AudioContext, addEventListener() {},
+             ...(workletAvailable ? {AudioWorkletNode: Worklet} : {})},
     navigator: {mediaDevices: {getUserMedia: async () => ({
       getTracks: () => [{stop() { stoppedTracks++; }}],
     })}},
     document: {getElementById: element, addEventListener() {}},
     location: {href: 'https://villagelensai.com/a/?tester=a3', protocol: 'https:'},
     AudioWorkletNode: Worklet, WebSocket: Socket, URL, URLSearchParams, ArrayBuffer,
-    fetch: async () => ({ok: true, json: async () => ({enabled})}),
+    fetch: async endpoint => {
+      assert.equal(endpoint, '/api/talk/config?tester=a3');
+      return {ok: true, json: async () => config};
+    },
     setTimeout: callback => { timers.set(++timerId, callback); return timerId; },
     clearTimeout: id => timers.delete(id),
   });
   vm.runInContext(readScript('talk.js'), context);
   context.initializeTalk({
-    stop() {}, stopSpeech() {}, preparePlayback() {}, setAudioSessionType() {},
+    testerId: 'a3', stop() {}, stopSpeech() {}, preparePlayback() {}, setAudioSessionType() {},
     playAudio: async bytes => { played.push(bytes); return true; },
   });
   await new Promise(resolve => setImmediate(resolve));
@@ -95,15 +99,37 @@ async function talkHarness(enabled) {
 }
 
 test('disabled conversation leaves the launcher hidden', async () => {
-  const app = await talkHarness(false);
+  const app = await talkHarness({enabled: false});
   assert.equal(app.element('talk-open').hidden, true);
   assert.equal(app.sockets.length, 0);
 });
 
-test('a Portuguese-to-English turn sends live PCM, closes the mic and reuses audio for replay', async () => {
-  const app = await talkHarness(true);
+test('pilot browsers awaiting enrollment can find Live Talk and get the next step', async () => {
+  const app = await talkHarness({enabled: false, enrollment_required: true});
   assert.equal(app.element('talk-open').hidden, false);
   app.element('talk-open').onclick();
+  assert.equal(app.element('talk-panel').open, true);
+  assert.match(app.element('talk-status').textContent, /signed A3 enrollment link in Safari/);
+  assert.equal(app.element('talk-turn-controls').hidden, true);
+  await app.element('talk-mine').onclick();
+  assert.equal(app.sockets.length, 0);
+});
+
+test('Live Talk explains unsupported browser audio instead of hiding the button', async () => {
+  const app = await talkHarness({enabled: true}, {workletAvailable: false});
+  assert.equal(app.element('talk-open').hidden, false);
+  app.element('talk-open').onclick();
+  assert.match(app.element('talk-status').textContent, /Safari with microphone access/);
+  assert.equal(app.element('talk-turn-controls').hidden, true);
+  await app.element('talk-mine').onclick();
+  assert.equal(app.sockets.length, 0);
+});
+
+test('a Portuguese-to-English turn sends live PCM, closes the mic and reuses audio for replay', async () => {
+  const app = await talkHarness({enabled: true});
+  assert.equal(app.element('talk-open').hidden, false);
+  app.element('talk-open').onclick();
+  assert.equal(app.element('talk-turn-controls').hidden, false);
   await app.element('talk-theirs').onclick();
   const socket = app.sockets[0];
   assert.equal(socket.url, 'wss://villagelensai.com/api/talk/turn?source=pt&target=en');
@@ -132,7 +158,7 @@ test('a Portuguese-to-English turn sends live PCM, closes the mic and reuses aud
 });
 
 test('closing Talk terminates the turn and clears the captions', async () => {
-  const app = await talkHarness(true);
+  const app = await talkHarness({enabled: true});
   app.element('talk-open').onclick();
   await app.element('talk-mine').onclick();
   app.sockets[0].event({type: 'ready', seconds: 15});
