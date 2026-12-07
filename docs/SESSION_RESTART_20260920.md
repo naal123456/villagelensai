@@ -67,10 +67,11 @@ VillageLensAI has become a practical multilingual reading and learning tool:
   playback fails. See `docs/READER_FOLLOWUP_20261206.md`.
 - Version `2026-12-06.3` improves Safari audio activation and uses saved
   meanings for identified Tifinagh rows. See `docs/SAFARI_TIFINAGH_20261206.md`.
-- Version `2026-12-07.3` places Live Talk immediately after the photo question
-  mic. It shows enrollment guidance when a pilot browser needs its signed
-  link. The pilot is assigned to A3 and A6 (Akul). A7 (Rupa) uses the photo
-  reader. See `docs/TALK_PILOT.md`.
+- Live Talk sits immediately after the photo question mic. Version
+  `2026-12-07.4` lets a signed link open the conversation directly in the
+  current browser. A reader-only session can paste the link into Live Talk.
+  The pilot is assigned to A3 and A6 (Akul). A7 (Rupa) uses the photo reader.
+  See `docs/TALK_PILOT.md`.
 - Imported WhatsApp screenshots and saved document photographs use the same
   retained OCR, inference, language, audio, gallery, and question pipeline as
   camera captures.
@@ -83,19 +84,20 @@ school learning are valuable extensions, not replacements for that mission.
 
 - Repository: `https://github.com/naal123456/villagelensai`
 - Branch: `main`
-- Current source commit: `89a3d0d`
-- Application version: `2026-12-07.3`
+- Current source commit: `db0e924`
+- Application version: `2026-12-07.4`
 - Cloud project/service/region: `villagelensai` / `vlens-a` / `us-central1`
-- Live revision: `vlens-a-00095-fj2`, 100 percent traffic
-- Image: `gcr.io/villagelensai/vlens-pi-c-test:89a3d0d`
+- Live revision: `vlens-a-00096-mbk`, 100 percent traffic
+- Image: `gcr.io/villagelensai/vlens-pi-c-test:db0e924`
 - Container digest:
-  `sha256:ca331a2b19cd19b8fa8def27eeb1a7ead35ebf39b89c5a1b4510b0fe20d10b09`
-- Cloud Build: `f9d21b5b-39ab-4903-8005-d5fc4a27e273`
+  `sha256:d0b89ac68451d57becf20d9e8d000c5b5e2841acb546505904552ff4fea8b017`
+- Cloud Build: `b47081d2-e860-45ff-9073-c7f4e3074e7c`
 - Public health rechecked 2026-12-07: HTTP 200, access gate enabled, no missing
-  OCR models, version `2026-12-07.3`, and stage 4 manual
-- Last full local validation: 136 Python tests, 15 JavaScript tests,
-  compilation and formatting checks, and a 320-pixel browser viewport check
-- Toolbar rollback: route traffic to `vlens-a-00094-tbq` (`2026-12-07.2`)
+  OCR models, version `2026-12-07.4`, and stage 4 manual
+- Last full local validation: 136 Python tests, 18 JavaScript tests,
+  compilation and formatting checks, and one-tap and in-place enrollment
+  checks in a 320-pixel Chrome viewport
+- Rollback: route traffic to `vlens-a-00095-fj2` (`2026-12-07.3`)
 
 Physical iPhone Safari testing of the public camera and Kannada-audio paths
 remains pending for this version.

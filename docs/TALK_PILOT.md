@@ -130,7 +130,36 @@ at a time per instance.
   access rules, a synthetic Portuguese translation with audio, and Kannada
   reader MP3. Physical iPhone Safari checks remain pending.
 
+## One-tap browser enrollment
+
+- Version `2026-12-07.4` accepts `?talk=1` on existing signed enrollment
+  links. It opens Live Talk after successful enrollment. The dialog can
+  also exchange a pasted, same-site link for the selected tester. The
+  browser needs a speaker tap to start recording.
+- Source `db0e924`, Cloud Build `b47081d2-e860-45ff-9073-c7f4e3074e7c`,
+  image `gcr.io/villagelensai/vlens-pi-c-test:db0e924`, digest
+  `sha256:d0b89ac68451d57becf20d9e8d000c5b5e2841acb546505904552ff4fea8b017`.
+- Staging candidate `vlens-pi-c-test-00041-mol` enrolled a fresh Chrome
+  session through the A6 link and returned Portuguese captions and audio
+  using a synthetic Web Audio stream. The temporary tag was removed.
+  Production revision `vlens-a-00096-mbk` receives 100 percent traffic and
+  retains the approved runtime configuration and instance limits.
+- Local checks passed 136 Python tests, 18 JavaScript tests, syntax and
+  compilation checks, and `git diff --check`. Chrome at a 320-pixel
+  viewport verified in-place A3 activation and one-tap A6 enrollment.
+- The public URL passed the same one-tap and synthetic Chrome audio check,
+  signed access checks, and the Kannada reader audio probe. Physical iPhone
+  testing remains pending.
+
 ## Rollback
+
+For an enrollment regression, restore version `2026-12-07.3`.
+
+```sh
+gcloud run services update-traffic vlens-a \
+  --project villagelensai --region us-central1 \
+  --to-revisions vlens-a-00095-fj2=100
+```
 
 For a toolbar regression, restore version `2026-12-07.2`.
 
