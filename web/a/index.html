@@ -53,6 +53,9 @@
     #gallery-tools[hidden] { display: none; }
     #gallery-tools select { min-width: 0; min-height: 38px; border: 2px solid #52606d; border-radius: 8px;
       padding: 2px 5px; background: #26323b; color: white; font-size: .85rem; }
+    #photo-language-label { margin: 4px auto 0; color: #c7d1da; font-size: .85rem; }
+    #photo-language { min-height: 44px; margin-left: 4px; padding: 4px 8px; border: 1px solid #52606d;
+      border-radius: 8px; background: #26323b; color: white; font: inherit; }
     #owner-badge { display: inline-block; margin: 4px 0 0; padding: 3px 10px; border-radius: 999px;
       background: #f5f7fa; color: #101418; border: 2px solid #39ad68; font-size: .9rem; font-weight: 800; }
     #owner-badge[hidden] { display: none; }
@@ -187,9 +190,19 @@
         <span class="bar" id="quality-1"></span><span class="bar" id="quality-2"></span>
         <span class="bar" id="quality-3"></span><button class="bar" id="quality-4" aria-label="Request strongest reading" data-tip="Request strongest reading"></button>
         <span id="quality-timer">—</span>
-        <span id="app-version" aria-label="Tester and app version">v2026-10-06.1</span>
+        <span id="app-version" aria-label="Tester and app version">v2026-12-06.1</span>
       </div>
       <p id="mic-status" role="status" aria-live="assertive" hidden></p>
+      <label id="photo-language-label" hidden>New photo language
+        <select id="photo-language">
+          <option value="">Auto</option>
+          <option value="es-ES">Spanish</option>
+          <option value="ca-ES">Catalan</option>
+          <option value="pt-PT">Portuguese</option>
+          <option value="ar-XA">Arabic</option>
+          <option value="fr-FR">French</option>
+        </select>
+      </label>
     </section>
     <div class="gallery" aria-label="Saved pages">
       <button id="previous" aria-label="Previous page" data-tip="Previous page">‹</button>
@@ -339,6 +352,14 @@
     const piSessionKey='villagelens.pi_session.v1';
     const speechAudioCache=new Map();
     const translationCache=new Map();
+    const photoLanguage=$('photo-language'), photoLanguageKey='villagelens.photo_language.v1';
+    const travelLanguages={
+      'es-ES':{name:'Spanish',kn:'ಸ್ಪ್ಯಾನಿಷ್'},
+      'ca-ES':{name:'Catalan',kn:'ಕ್ಯಾಟಲಾನ್'},
+      'pt-PT':{name:'Portuguese',kn:'ಪೋರ್ಚುಗೀಸ್'},
+      'ar-XA':{name:'Arabic',kn:'ಅರೇಬಿಕ್'},
+      'fr-FR':{name:'French',kn:'ಫ್ರೆಂಚ್'},
+    };
     const controlIds=['mode-word','mode-sentence','mode-translate','photos','camera','play-words','play-sentences',
       'select-object','infer-global','ask','install'];
     const meaningFields=['summary_kn','brief_spoken_kn','detailed_spoken_kn','scene_type','objects',
@@ -420,6 +441,12 @@
     }
     $('app-version').textContent=`${(testerId||'UN').toUpperCase()} · ${englishMode?'EN':'ಕ'} · v${appVersion}`;
     try { localStorage.setItem('villagelens.output_language.v1',outputLanguage); } catch (_) {}
+    $('photo-language-label').hidden=!englishMode;
+    try {
+      const saved=localStorage.getItem(photoLanguageKey);
+      if (Array.from(photoLanguage.options).some(option=>option.value===saved)) photoLanguage.value=saved;
+    } catch (_) {}
+    photoLanguage.onchange=()=>{ try { localStorage.setItem(photoLanguageKey,photoLanguage.value); } catch (_) {} };
 
     function refreshSpeechVoices() {
       speechVoices='speechSynthesis' in window?speechSynthesis.getVoices():[];
@@ -831,18 +858,25 @@
         .replace(/(\d+(?:\.\d+)?)\s*(kW|HP|Hz|V|A|W|kg|ml|°C)\b/gi,(_,n,u)=>`${n} ${{kw:'ಕಿಲೋವ್ಯಾಟ್',hp:'ಹಾರ್ಸ್ ಪವರ್',hz:'ಹರ್ಟ್ಸ್',v:'ವೋಲ್ಟ್',a:'ಆಂಪಿಯರ್',w:'ವ್ಯಾಟ್',kg:'ಕಿಲೋಗ್ರಾಂ',ml:'ಮಿಲಿಲಿಟರ್','°c':'ಡಿಗ್ರಿ ಸೆಲ್ಸಿಯಸ್'}[u.toLowerCase()]||u}`)
         .replace(/ಪ್ರೊ\.?/g,'ಪ್ರೊಫೆಸರ್ ').replace(/ಡಾ\.?/g,'ಡಾಕ್ಟರ್ ');
     }
-    function scriptLanguage(text) {
-      if (/[\u0600-\u06ff]/.test(text)) return 'ur-IN';
+    function scriptLanguage(text,sourceLanguage='') {
+      if (/[\u0600-\u06ff]/.test(text)) {
+        if (sourceLanguage==='ar-XA') return 'ar-XA';
+        return 'ur-IN';
+      }
       if (/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(text)) return 'cmn-CN';
       if (/[\u0c80-\u0cff]/.test(text)) return 'kn-IN';
       if (/[\u0b80-\u0bff]/.test(text)) return 'ta-IN';
       if (/[\u0c00-\u0c7f]/.test(text)) return 'te-IN';
       if (/[\u0d00-\u0d7f]/.test(text)) return 'ml-IN';
       if (/[\u0900-\u097f]/.test(text)) return 'hi-IN';
-      return /[A-Za-z]/.test(text)?'en-IN':'';
+      return /\p{Script=Latin}/u.test(text)?
+        (sourceLanguage!=='ar-XA'&&Object.hasOwn(travelLanguages,sourceLanguage)?sourceLanguage:'en-IN'):'';
     }
-    function sourceLanguageInfo(text) {
+    function sourceLanguageInfo(text,sourceLanguage='') {
       const source=String(text||'');
+      if (Object.hasOwn(travelLanguages,sourceLanguage)&&scriptLanguage(source,sourceLanguage)===sourceLanguage) {
+        return {code:sourceLanguage,...travelLanguages[sourceLanguage]};
+      }
       const candidates=[
         {code:'ur-IN',pattern:/[\u0600-\u06ff]/g,name:'Urdu / Arabic script',kn:'ಉರ್ದು ಅಥವಾ ಅರೇಬಿಕ್ ಲಿಪಿ'},
         {code:'cmn-CN',pattern:/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g,name:'Chinese / Han script',kn:'ಚೈನೀಸ್ ಅಥವಾ ಹಾನ್ ಲಿಪಿ'},
@@ -851,27 +885,28 @@
         {code:'te-IN',pattern:/[\u0c00-\u0c7f]/g,name:'Telugu',kn:'ತೆಲುಗು'},
         {code:'ml-IN',pattern:/[\u0d00-\u0d7f]/g,name:'Malayalam',kn:'ಮಲಯಾಳಂ'},
         {code:'hi-IN',pattern:/[\u0900-\u097f]/g,name:'Hindi / Devanagari',kn:'ಹಿಂದಿ ಅಥವಾ ದೇವನಾಗರಿ'},
-        {code:'en-IN',pattern:/[A-Za-z]/g,name:'English',kn:'ಇಂಗ್ಲಿಷ್'},
+        {code:'en-IN',pattern:/\p{Script=Latin}/gu,name:'English',kn:'ಇಂಗ್ಲಿಷ್'},
       ].map(item=>({...item,count:(source.match(item.pattern)||[]).length}));
       const chinese=candidates.find(item=>item.code==='cmn-CN'),english=candidates.find(item=>item.code==='en-IN');
       if (chinese.count&&english.count) return {code:'cmn-CN+en-IN',name:'Chinese / Han script and English',kn:'ಚೈನೀಸ್ ಅಥವಾ ಹಾನ್ ಲಿಪಿ ಮತ್ತು ಇಂಗ್ಲಿಷ್'};
-      return candidates.sort((left,right)=>right.count-left.count).find(item=>item.count)||null;
+      const detected=candidates.sort((left,right)=>right.count-left.count).find(item=>item.count);
+      return detected?.code==='en-IN'&&sourceLanguage!=='en-IN'?null:detected||null;
     }
-    function sourceLanguageAnnouncement(text) {
-      const info=sourceLanguageInfo(text); if (!info) return {info:null,text:''};
+    function sourceLanguageAnnouncement(text,sourceLanguage='') {
+      const info=sourceLanguageInfo(text,sourceLanguage); if (!info) return {info:null,text:''};
       return {info,text:englishMode?`This text is in ${info.name}.`:`ಈ ಪಠ್ಯ ${info.kn} ಭಾಷೆಯಲ್ಲಿದೆ.`};
     }
-    function speechSegments(text) {
-      const chunks=normalizedSpeech(text).match(/[\u0600-\u06ff]+|[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+|[\u0900-\u097f]+|[\u0b80-\u0bff]+|[\u0c00-\u0c7f]+|[\u0c80-\u0cff]+|[\u0d00-\u0d7f]+|[A-Za-z]+|[^A-Za-z\u0600-\u06ff\u0900-\u097f\u0b80-\u0d7f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+/g)||[];
+    function speechSegments(text,sourceLanguage='') {
+      const chunks=text.match(/[\u0600-\u06ff]+|[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+|[\u0900-\u097f]+|[\u0b80-\u0bff]+|[\u0c00-\u0c7f]+|[\u0c80-\u0cff]+|[\u0d00-\u0d7f]+|(?:\p{Script=Latin}\p{M}*)+|[^\p{Script=Latin}\u0600-\u06ff\u0900-\u097f\u0b80-\u0d7f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+/gu)||[];
       const segments=[];
       for (let index=0;index<chunks.length;index++) {
         const chunk=chunks[index];
-        let language=scriptLanguage(chunk);
+        let language=scriptLanguage(chunk,sourceLanguage);
         if (!language) {
           language=segments.length?segments[segments.length-1].language:'';
           if (!language) {
-            const next=chunks.slice(index+1).find(value=>/[A-Za-z\u0600-\u06ff\u0900-\u097f\u0b80-\u0d7f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(value))||'';
-            language=scriptLanguage(next)||'en-IN';
+            const next=chunks.slice(index+1).find(value=>scriptLanguage(value,sourceLanguage))||'';
+            language=scriptLanguage(next,sourceLanguage)||'en-IN';
           }
         }
         if (segments.length&&segments[segments.length-1].language===language) segments[segments.length-1].text+=chunk;
@@ -880,7 +915,7 @@
       return segments.filter(segment=>segment.text.trim());
     }
     function speechChunks(text,maxLength=420) {
-      let remaining=normalizedSpeech(text).trim(); const chunks=[];
+      let remaining=text.trim(); const chunks=[];
       while (remaining.length>maxLength) {
         const window=remaining.slice(0,maxLength+1);
         let cut=Math.max(window.lastIndexOf('. '),window.lastIndexOf('। '),window.lastIndexOf('; '),window.lastIndexOf('! '),window.lastIndexOf('? '));
@@ -953,14 +988,16 @@
         });
       } catch (_) { if (generation===speechGeneration) showKannadaVoiceError(); return false; }
     }
-    async function speakRaw(text) {
+    async function speakRaw(text,sourceLanguage='') {
       stopSpeechOnly();
       if (!text) return false;
       const generation=speechGeneration;
-      for (const prepared of speechChunks(text)) {
-        for (const segment of speechSegments(prepared)) {
+      const spoken=Object.hasOwn(travelLanguages,sourceLanguage)?String(text):normalizedSpeech(text);
+      for (const prepared of speechChunks(spoken)) {
+        for (const segment of speechSegments(prepared,sourceLanguage)) {
         if (generation!==speechGeneration) return false;
-        if (['kn-IN','ta-IN','te-IN','ml-IN','hi-IN','ur-IN','cmn-CN','en-IN'].includes(segment.language)) {
+        if (['kn-IN','ta-IN','te-IN','ml-IN','hi-IN','ur-IN','cmn-CN','en-IN'].includes(segment.language)||
+            Object.hasOwn(travelLanguages,segment.language)) {
           if (await playServerSpeech(segment.text,segment.language,generation)) continue;
           if (generation!==speechGeneration) return false;
         }
@@ -985,8 +1022,8 @@
       }
       return true;
     }
-    async function speak(text) {
-      const began=Date.now(); const ok=await speakRaw(text);
+    async function speak(text,sourceLanguage='') {
+      const began=Date.now(); const ok=await speakRaw(text,sourceLanguage);
       track(ok?'audio_ok':'audio_failed',ok,Date.now()-began); return ok;
     }
     function stopSpeechOnly() {
@@ -1071,29 +1108,34 @@
       });
       return match&&match.translation_kn||'';
     }
-    function needsTargetTranslation(text) {
+    function needsTargetTranslation(text,sourceLanguage='') {
       const source=String(text||'');
       if (!Array.from(source).some(character=>/\p{L}/u.test(character))) return false;
-      if (englishMode) return /[\u0900-\u097f\u0b80-\u0bff\u0c00-\u0c7f\u0c80-\u0cff\u0d00-\u0d7f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(source);
+      if (englishMode) return Object.hasOwn(travelLanguages,sourceLanguage)||
+        /[\u0600-\u06ff\u0900-\u097f\u0b80-\u0bff\u0c00-\u0c7f\u0c80-\u0cff\u0d00-\u0d7f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(source);
       return !/[\u0c80-\u0cff]/.test(source);
     }
-    async function translateOnDemand(text) {
-      const key=String(text||'').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
+    async function translateOnDemand(text,sourceLanguage='') {
+      const source=String(text||'').trim().slice(0,500);
+      if (!source) return '';
+      const language=Object.hasOwn(travelLanguages,sourceLanguage)?sourceLanguage:'';
+      const key=language?`${language}:${source}`:source.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
       if (!key) return '';
+      const storageKey=language?`villagelens.translation.v2:${outputLanguage}:${key}`:`villagelens.translation.v1:${outputLanguage}:${key}`;
       if (translationCache.has(key)) return translationCache.get(key);
       try {
-        const saved=localStorage.getItem(`villagelens.translation.v1:${outputLanguage}:${key}`)||'';
+        const saved=localStorage.getItem(storageKey)||'';
         if (saved) { translationCache.set(key,saved); return saved; }
       } catch (_) {}
       try {
         if (activeTranslationController) activeTranslationController.abort();
         const controller=new AbortController(); activeTranslationController=controller;
         const response=await fetch('/api/translate',{method:'POST',signal:controller.signal,headers:testerHeaders({'Content-Type':'application/json'}),
-          body:JSON.stringify({text:String(text).slice(0,500)})});
+          body:JSON.stringify({text:source,source_language:language})});
         if (activeTranslationController===controller) activeTranslationController=null;
         const value=await response.json(); if (!response.ok) throw new Error(value.error||'TRANSLATION_FAILED');
         translationCache.set(key,value.translation_kn);
-        try { localStorage.setItem(`villagelens.translation.v1:${outputLanguage}:${key}`,value.translation_kn); } catch (_) {}
+        try { localStorage.setItem(storageKey,value.translation_kn); } catch (_) {}
         return value.translation_kn;
       } catch (_) { return ''; }
     }
@@ -1134,7 +1176,8 @@
       const source=String(target&&target.text||'').trim(); if (!source) return false;
       const request=++readingGeneration; stopSpeechOnly();
       if (activeTranslationController) { activeTranslationController.abort(); activeTranslationController=null; }
-      const language=sourceLanguageAnnouncement(source);
+      const sourceLanguage=target.language||'';
+      const language=sourceLanguageAnnouncement(source,sourceLanguage);
       const announceLanguage=language.info&&language.info.code!==lastSpokenSourceLanguage;
       activate(target,`${language.info?`[${language.info.name}]\n`:''}${source}`);
       if (language.info) status.textContent=englishMode?`${language.info.name} text`:`${language.info.kn} ಪಠ್ಯ`;
@@ -1142,24 +1185,27 @@
       let translation=useContext?contextualTranslation(target):contextualWordTranslation(target);
       if (translation&&translation.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,'')===
           source.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,'')) translation='';
-      if (!translation&&!needsTargetTranslation(source)) {
+      if (!translation&&!needsTargetTranslation(source,sourceLanguage)) {
         if (announceLanguage&&language.text&&!await speak(language.text)) return false;
         if (language.info) lastSpokenSourceLanguage=language.info.code;
-        return request===readingGeneration&&speak(source);
+        return request===readingGeneration&&speak(source,sourceLanguage);
       }
       if (!translation) translation=translatedWord({text:source});
-      if (!translation) translation=await translateOnDemand(source);
+      if (!translation) translation=await translateOnDemand(source,sourceLanguage);
       if (request!==readingGeneration) return false;
       if (!translation) {
+        if (englishMode) status.textContent='English translation unavailable.';
         if (announceLanguage&&language.text&&!await speak(language.text)) return false;
         if (language.info) lastSpokenSourceLanguage=language.info.code;
-        return request===readingGeneration&&speak(source);
+        return request===readingGeneration&&speak(source,sourceLanguage);
       }
       const bridge=englishMode?'In English, this means:':'ಕನ್ನಡದಲ್ಲಿ ಇದರ ಅರ್ಥ:';
       current.textContent=`${language.info?`[${language.info.name}]\n`:''}${source}\n${translation}`;
       if (announceLanguage&&language.text&&!await speak(language.text)) return false;
       if (language.info) lastSpokenSourceLanguage=language.info.code;
-      if (request!==readingGeneration||!await speak(source)||request!==readingGeneration) return false;
+      if (request!==readingGeneration) return false;
+      const sourcePlayed=await speak(source,sourceLanguage);
+      if (request!==readingGeneration||(!sourcePlayed&&!Object.hasOwn(travelLanguages,sourceLanguage))) return false;
       return speak(`${bridge} ${translation}`);
     }
     async function selectWord(word) {
@@ -1321,16 +1367,20 @@
       status.textContent=englishMode?(objects.length?'Tap a blue box to read and understand it.':'Object information is not ready yet.'):
         (objects.length?'ಮಾಹಿತಿಗಾಗಿ ನೀಲಿ ಚೌಕಟ್ಟಿನ ವಸ್ತುವನ್ನು ಸ್ಪರ್ಶಿಸಿ.':'ವಸ್ತುಗಳ ಮಾಹಿತಿ ಇನ್ನೂ ಸಿದ್ಧವಾಗಿಲ್ಲ.');
     }
-    function sourceTextForBox(box) {
-      if (!result||!box||untrustedOcr()) return '';
-      return (result.lines||[]).filter(line=>overlapScore(line.box,box)>=.55)
-        .map(line=>String(line.text||'').trim()).filter(Boolean).join('. ');
+    function commonSourceLanguage(lines) {
+      const languages=new Set(lines.map(line=>line.language).filter(Boolean));
+      return languages.size===1?languages.values().next().value:'';
     }
     function transcriptionLines() {
-      return (result&&result.transcription_kn||[]).filter(line=>line.box&&line.text_kn).map((line,index)=>({
-        id:`transcription-${index}`,text:sourceTextForBox(line.box)||line.text_kn,translation:line.text_kn,
-        box:line.box,word_ids:[],line_ids:line.line_ids||[],uncertain:line.uncertain,
-      }));
+      const source=result&&!untrustedOcr()?(result.lines||[]):[];
+      return (result&&result.transcription_kn||[]).filter(line=>line.box&&line.text_kn).map((line,index)=>{
+        const members=source.filter(candidate=>overlapScore(candidate.box,line.box)>=.55);
+        const text=members.map(candidate=>String(candidate.text||'').trim()).filter(Boolean).join('. ');
+        return {
+          id:`transcription-${index}`,text:text||line.text_kn,translation:line.text_kn,language:commonSourceLanguage(members),
+          box:line.box,word_ids:[],line_ids:line.line_ids||[],uncertain:line.uncertain,
+        };
+      });
     }
     function verifiedRegions() { return result&&result.verified_regions||[]; }
     function untrustedOcr(value=result) {
@@ -1364,7 +1414,7 @@
       return output.sort((left,right)=>(left.box&&left.box.y||0)-(right.box&&right.box.y||0));
     }
     function effectiveLines() {
-      const source=result&&result.lines||[],translated=transcriptionLines();
+      const source=result&&!untrustedOcr()?(result.lines||[]):[],translated=transcriptionLines();
       if (!translated.length) return mergeVerifiedLines(source);
       const emitted=new Set(),output=[];
       for (const line of source) {
@@ -1376,6 +1426,7 @@
           (!match.line_ids.length&&overlapScore(candidate.box,match.box)>=.55));
         output.push({...match,ids:members.flatMap(candidate=>candidate.word_ids||[]),
           text:members.length?members.map(candidate=>candidate.text).join(' '):match.text,
+          language:members.length?commonSourceLanguage(members):match.language,
           box:unionBoxes(members.map(candidate=>candidate.box))||match.box});
       }
       for (const line of translated) if (!emitted.has(line.id)) output.push(line);
@@ -1918,7 +1969,9 @@
     }
     async function callReader(stageNumber,blob,captureId,item) {
       try {
-        const response=await fetch(`/api/read/${stageNumber}`,{method:'POST',headers:testerHeaders({'Content-Type':blob.type||'image/jpeg','X-VillageLens-Capture-ID':captureId}),body:blob});
+        const headers={'Content-Type':blob.type||'image/jpeg','X-VillageLens-Capture-ID':captureId};
+        if (stageNumber===1&&item.result?.source_language) headers['X-VillageLens-Source-Language']=item.result.source_language;
+        const response=await fetch(`/api/read/${stageNumber}`,{method:'POST',headers:testerHeaders(headers),body:blob});
         if (response.status===401) return location.href='/access';
         const value=await response.json(); if (!response.ok) throw new Error(value.error||'READER_FAILED');
         applyReaderResult(item,stageNumber,value);
@@ -2051,6 +2104,7 @@
         const captureHeaders={'Content-Type':file.type||'image/jpeg','X-VillageLens-Capture-ID':captureId};
         if (captureMeta.source) captureHeaders['X-VillageLens-Capture-Source']=captureMeta.source;
         if (captureMeta.quality) captureHeaders['X-VillageLens-Capture-Quality']=JSON.stringify(captureMeta.quality);
+        if (englishMode&&photoLanguage.value) captureHeaders['X-VillageLens-Source-Language']=photoLanguage.value;
         const response=await fetch('/api/capture',{method:'POST',headers:testerHeaders(captureHeaders),body:file});
         if (response.status===401) return location.href='/access'; const value=await response.json();
         if (!response.ok) throw new Error(value.error||'CAPTURE_FAILED');

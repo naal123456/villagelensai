@@ -70,7 +70,24 @@ OPENAI_TRANSLATION_MODEL = os.environ.get("VILLAGELENS_TRANSLATION_MODEL", "gpt-
 OPENAI_STAGE_TWO_ANALYSIS_VERSION = "luna-compact-v1"
 OPENAI_STAGE_THREE_ANALYSIS_VERSION = "terra-ocr-grounded-v4"
 OPENAI_STAGE_FOUR_ANALYSIS_VERSION = "sol-ocr-review-v4"
-APP_VERSION = "2026-10-06.1"
+APP_VERSION = "2026-12-06.1"
+DEFAULT_OCR_LANGUAGES = ("eng", "kan")
+PHOTO_OCR_LANGUAGES = {
+    "es-ES": ("spa", "eng"),
+    "ca-ES": ("cat", "spa", "eng"),
+    "pt-PT": ("por", "eng"),
+    "ar-XA": ("ara", "fra", "eng"),
+    "fr-FR": ("fra", "eng"),
+}
+PHOTO_TRANSLATION_LANGUAGES = {
+    "es-ES": "Spanish",
+    "ca-ES": "Catalan",
+    "pt-PT": "European Portuguese",
+    "ar-XA": "Arabic",
+    "fr-FR": "French",
+}
+LATIN_SPEECH = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿŒœŸ]")
+ARABIC_LETTERS = re.compile(r"[\u0621-\u063a\u0641-\u064a\u066e-\u06d3]")
 SPEECH_VOICES = {
     "kn-IN": os.environ.get("VILLAGELENS_KANNADA_TTS_VOICE", "kn-IN-Wavenet-A"),
     "ta-IN": os.environ.get("VILLAGELENS_TAMIL_TTS_VOICE", "ta-IN-Wavenet-A"),
@@ -80,6 +97,11 @@ SPEECH_VOICES = {
     "ur-IN": os.environ.get("VILLAGELENS_URDU_TTS_VOICE", "ur-IN-Wavenet-A"),
     "cmn-CN": os.environ.get("VILLAGELENS_CHINESE_TTS_VOICE", "cmn-CN-Standard-A"),
     "en-IN": os.environ.get("VILLAGELENS_ENGLISH_TTS_VOICE", "en-IN-Wavenet-A"),
+    "es-ES": "es-ES-Standard-F",
+    "ca-ES": "ca-ES-Standard-B",
+    "pt-PT": "pt-PT-Standard-E",
+    "ar-XA": "ar-XA-Standard-A",
+    "fr-FR": "fr-FR-Standard-F",
 }
 SPEECH_LANGUAGE_PATTERNS = {
     "kn-IN": re.compile(r"[\u0c80-\u0cff]"),
@@ -90,6 +112,11 @@ SPEECH_LANGUAGE_PATTERNS = {
     "ur-IN": re.compile(r"[\u0600-\u06ff]"),
     "cmn-CN": re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]"),
     "en-IN": re.compile(r"[A-Za-z]"),
+    "es-ES": LATIN_SPEECH,
+    "ca-ES": LATIN_SPEECH,
+    "pt-PT": LATIN_SPEECH,
+    "ar-XA": ARABIC_LETTERS,
+    "fr-FR": LATIN_SPEECH,
 }
 ACCESS_COOKIE_NAME = "villagelens_access_v2"
 TESTER_COOKIE_NAME = "villagelens_tester_v1"
@@ -105,6 +132,11 @@ OPENAI_TRANSCRIPTION_MODEL = os.environ.get(
 MODEL_SHA256 = {
     "kan": "bd31e6b6ae93271e3bcf5383d306d8eefbb91542937cd6d735a5930c970e61d8",
     "eng": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+    "spa": "6f2e04d02774a18f01bed44b1111f2cd7f3ba7ac9dc4373cd3f898a40ea6b464",
+    "cat": "250db73cd5b380d2798581295dc12f20d0828cdb335a65d833d12dfdbf57117d",
+    "por": "c4932b937207a9514b7514d518b931a99938c02a28a5a5a553f8599ed58b7deb",
+    "ara": "e3206d3dc87fd50c24a0fb9f01838615911d25168f4e64415244b67d2bb3e729",
+    "fra": "ced037562e8c80c13122dece28dd477d399af80911a28791a66a63ac1e3445ca",
 }
 TESTER_ID_PATTERN = re.compile(r"a(?:10|[1-9])")
 REVIEWER_TESTER_IDS = {"a3"}
@@ -723,29 +755,37 @@ def _geometry_lines(words: list[dict[str, Any]], prefix: str) -> list[dict[str, 
             rows.append(row)
         row.append(word)
     lines: list[dict[str, Any]] = []
+    reading_order = {word["id"]: index for index, word in enumerate(words)}
     for row in sorted(rows, key=lambda items: min(item["box"]["y"] for item in items)):
-        row.sort(key=lambda item: item["box"]["x"])
+        if any(ARABIC_LETTERS.search(word["text"]) for word in row):
+            row.sort(key=lambda item: reading_order[item["id"]])
+        else:
+            row.sort(key=lambda item: item["box"]["x"])
         line_id = f"{prefix}-line-{len(lines)+1:03d}"
         for word in row:
             word["line_id"] = line_id
         left=min(word["box"]["x"] for word in row); top=min(word["box"]["y"] for word in row)
         right=max(word["box"]["x"]+word["box"]["width"] for word in row)
         bottom=max(word["box"]["y"]+word["box"]["height"] for word in row)
-        lines.append({"id": line_id, "text": " ".join(word["text"] for word in row),
-                      "box": {"x": left, "y": top, "width": right-left, "height": bottom-top},
-                      "word_ids": [word["id"] for word in row]})
+        line = {"id": line_id, "text": " ".join(word["text"] for word in row),
+                "box": {"x": left, "y": top, "width": right-left, "height": bottom-top},
+                "word_ids": [word["id"] for word in row]}
+        languages = {word["language"] for word in row if word.get("language")}
+        if len(languages) == 1:
+            line["language"] = languages.pop()
+        lines.append(line)
     return lines
 
 
-def _tesseract(image_path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
+def _tesseract(
+    image_path: Path, languages: tuple[str, ...] = DEFAULT_OCR_LANGUAGES,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
     started = time.monotonic()
     try:
         completed = subprocess.run(
             [
                 "tesseract", str(image_path), "stdout", "--tessdata-dir", str(TESSDATA_DIRECTORY),
-                # English first reduces false Kannada glyphs on branded Latin text
-                # while retaining the repository-local Kannada model.
-                "-l", "eng+kan", "--oem", "1", "--psm", "11",
+                "-l", "+".join(languages), "--oem", "1", "--psm", "11",
                 "-c", "tessedit_create_tsv=1",
             ],
             check=False, capture_output=True, text=True, timeout=LOCAL_OCR_TIMEOUT_SECONDS,
@@ -759,7 +799,22 @@ def _tesseract(image_path: Path) -> tuple[list[dict[str, Any]], list[dict[str, A
     return words, lines, round((time.monotonic() - started) * 1000)
 
 
-def _vision_reader(data: bytes, width: int, height: int) -> dict[str, Any]:
+def _vision_language(region: Any) -> str:
+    languages = region.property.detected_languages
+    if not languages:
+        return ""
+    detected = max(languages, key=lambda language: language.confidence)
+    if detected.confidence < 0.5 and (detected.confidence > 0 or len(languages) > 1):
+        return ""
+    return {
+        "es": "es-ES", "ca": "ca-ES", "pt": "pt-PT", "ar": "ar-XA", "fr": "fr-FR",
+        "en": "en-IN", "ur": "ur-IN",
+    }.get(detected.language_code.lower().split("-", 1)[0], "")
+
+
+def _vision_reader(
+    data: bytes, width: int, height: int, source_language: str = "",
+) -> dict[str, Any]:
     from google.cloud import vision
 
     started = time.monotonic()
@@ -775,6 +830,7 @@ def _vision_reader(data: bytes, width: int, height: int) -> dict[str, Any]:
         for block in page.blocks:
             for paragraph in block.paragraphs:
                 paragraph_words: list[dict[str, Any]] = []
+                paragraph_language = _vision_language(paragraph)
                 for source_word in paragraph.words:
                     text = "".join(symbol.text for symbol in source_word.symbols).strip()
                     vertices = list(source_word.bounding_box.vertices)
@@ -788,6 +844,10 @@ def _vision_reader(data: bytes, width: int, height: int) -> dict[str, Any]:
                         "box": {"x": min(xs), "y": min(ys), "width": max(xs) - min(xs),
                                 "height": max(ys) - min(ys)},
                     }
+                    for language in (_vision_language(source_word), paragraph_language, source_language):
+                        if language and SPEECH_LANGUAGE_PATTERNS[language].search(text):
+                            word["language"] = language
+                            break
                     words.append(word)
                     paragraph_words.append(word)
                 if paragraph_words:
@@ -1296,7 +1356,7 @@ def _openai_reader(
                     "detail": "low" if quick else "high"}]}],
                "text": {"verbosity": "low", "format": {"type": "json_schema", "name": "villagelens_reading", "strict": True, "schema": schema}}}
     if output_language == "en" and not quick:
-        payload["input"][0]["content"][0]["text"] = prompt_prefix + ocr_prompt + """Help an English-speaking reader understand this image, regardless of the language or script visible in it. Translate readable non-English content into clear natural English. Preserve important names, source expressions, numbers, dates, measurements, and units. The structured JSON property names ending in _kn are retained only for API compatibility; every value in those fields must be English.
+        payload["input"][0]["content"][0]["text"] = prompt_prefix + ocr_prompt + """Help an English-speaking reader understand this image, regardless of the language or script visible in it. Translate readable non-English content into clear natural English. Preserve important names, source expressions, numbers, dates, prices, currencies, times, measurements, units, and negation. If parallel text in different languages materially disagrees, explain the difference and identify which language supports each reading. The structured JSON property names ending in _kn are retained only for API compatibility; every value in those fields must be English.
 
 Identify up to six useful visible objects and give each a tight touchable bounding box [left,top,width,height] normalized from 0 to 1000. For a text-dominant page, make each main paragraph or text block a selectable object connected to a detailed spoken section. Never use the whole image, page, background, ground, or soil as an object box. For handwriting or a handwritten list, identify its likely purpose and organization, then translate every readable line into English in transcription_kn with a line box and uncertainty flag. Give a plausible reading only when the visible letters and context support it; otherwise abstain. Distinguish recognition failure from blur, distance, perspective, cropping, and low contrast, and provide specific capture guidance.
 
@@ -1599,7 +1659,9 @@ def _openai_transcribe(audio: bytes, filename: str, media_type: str) -> str:
     return transcript[:MAX_QUESTION_CHARACTERS]
 
 
-def _openai_translate(text: str, output_language: str = "kn") -> dict[str, str]:
+def _openai_translate(
+    text: str, output_language: str = "kn", source_language: str = "",
+) -> dict[str, str]:
     api_key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("OPENAI_READER_NOT_CONFIGURED")
@@ -1610,13 +1672,15 @@ def _openai_translate(text: str, output_language: str = "kn") -> dict[str, str]:
     }
     instruction = (
         "Translate the visible word, sentence, or short passage below from its detected language into clear, natural "
-        "English. If it is already English, explain it briefly in plain English. Preserve numbers and joined "
-        "units such as 110V, 50Hz, and 2.0 HP."
+        "English. Keep readable English in a mixed-language passage. Preserve names, negation, prices, "
+        "currencies, times, numbers and units. Do not fill in missing or unclear words."
         if output_language == "en" else
         "Translate the visible word, sentence, or short passage below from any detected language into simple, natural Kannada for a "
         "low-literacy adult. Preserve numbers and joined units such as 110V, 50Hz, and 2.0 HP, and explain "
         "the unit briefly in Kannada."
     )
+    if source_name := PHOTO_TRANSLATION_LANGUAGES.get(source_language):
+        instruction += f" The source is likely {source_name}; use this hint only where it fits the text."
     payload = {
         "model": OPENAI_TRANSLATION_MODEL, "store": False,
         "reasoning": {"effort": "minimal"}, "max_output_tokens": 160,
@@ -1929,7 +1993,11 @@ def _process_stored_stage(
         )
         try:
             if stage == 1:
-                value = _vision_reader(data, image.width, image.height)
+                source_language = capture.get("source_language")
+                if isinstance(source_language, str) and source_language in PHOTO_OCR_LANGUAGES:
+                    value = _vision_reader(data, image.width, image.height, source_language)
+                else:
+                    value = _vision_reader(data, image.width, image.height)
                 value["stage"] = 1
                 value["output_language"] = output_language
             elif stage == 2:
@@ -2064,23 +2132,19 @@ def translate() -> Response | tuple[Response, int]:
     has_letters = any(character.isalpha() for character in text)
     already_target = (
         output_language == "kn" and bool(re.search(r"[\u0c80-\u0cff]", text))
-    ) or (
-        output_language == "en" and bool(re.search(r"[A-Za-z]", text))
-        and not re.search(
-            r"[\u0900-\u097f\u0b80-\u0cff\u0d00-\u0d7f"
-            r"\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]",
-            text,
-        )
     )
     if not has_letters or already_target:
         return jsonify(error="TRANSLATION_LANGUAGE_UNSUPPORTED"), 400
     try:
+        source_language = payload.get("source_language")
+        if isinstance(source_language, str) and source_language in PHOTO_TRANSLATION_LANGUAGES:
+            return jsonify(_openai_translate(text, output_language, source_language)), 200
         return jsonify(
             _openai_translate(text) if output_language == "kn"
             else _openai_translate(text, output_language)
         ), 200
     except RuntimeError as exc:
-        app.logger.exception("English-to-Kannada translation failed")
+        app.logger.exception("Photo text translation failed")
         return jsonify(error=str(exc)), 503
 
 
@@ -3236,6 +3300,7 @@ def _ingest_capture(
     capture_source: str = "file-camera",
     capture_quality: dict[str, Any] | None = None,
     capture_provenance: dict[str, Any] | None = None,
+    source_language: str = "",
 ) -> tuple[dict[str, Any], int]:
     """Run one bounded still through the existing retained capture pipeline."""
     if media_type not in ALLOWED_MEDIA_TYPES:
@@ -3243,6 +3308,7 @@ def _ingest_capture(
     if not data:
         return {"error": "CAPTURE_EMPTY"}, 400
     source_sha256 = hashlib.sha256(data).hexdigest()
+    languages = PHOTO_OCR_LANGUAGES.get(source_language, DEFAULT_OCR_LANGUAGES)
     try:
         image, normalized = _normalized_image(data)
         with tempfile.TemporaryDirectory(prefix="villagelens-capture-") as temporary:
@@ -3252,7 +3318,11 @@ def _ingest_capture(
                 (LOCAL_OCR_MAX_EDGE, LOCAL_OCR_MAX_EDGE), Image.Resampling.LANCZOS,
             )
             ocr_image.save(image_path, format="PNG")
-            words, lines, latency_ms = _tesseract(image_path)
+            words, lines, latency_ms = _tesseract(image_path, languages)
+            if source_language in PHOTO_OCR_LANGUAGES:
+                for region in (*words, *lines):
+                    if SPEECH_LANGUAGE_PATTERNS[source_language].search(region["text"]):
+                        region["language"] = source_language
             _scale_regions(
                 words, lines,
                 source_width=ocr_image.width, source_height=ocr_image.height,
@@ -3280,14 +3350,17 @@ def _ingest_capture(
         "image_size": {"width": image.width, "height": image.height},
         "image_normalized": normalized, "stage": 1, "stage_state": "initial_reading",
         "reader": {
-            "kind": "local_ocr", "languages": ["kan", "eng"],
-            "model_sha256": MODEL_SHA256, "latency_ms": latency_ms,
+            "kind": "local_ocr", "languages": list(languages),
+            "model_sha256": {language: MODEL_SHA256[language] for language in languages},
+            "latency_ms": latency_ms,
             "input_size": {"width": ocr_image.width, "height": ocr_image.height},
         },
         "tester_id": tester_id or "unassigned",
         "words": words, "lines": lines, "retained": False,
         "image_url": f"/api/captures/{capture_id}/image",
     }
+    if source_language in PHOTO_OCR_LANGUAGES:
+        result["source_language"] = source_language
     if capture_provenance is not None:
         result["source_provenance"] = capture_provenance
     try:
@@ -3307,6 +3380,7 @@ def capture() -> tuple[Response, int]:
         requested_id=request.headers.get("X-VillageLens-Capture-ID", ""),
         capture_source=request.headers.get("X-VillageLens-Capture-Source", "").strip().lower(),
         capture_quality=_capture_quality_header(),
+        source_language=request.headers.get("X-VillageLens-Source-Language", ""),
     )
     return jsonify(result), status
 
@@ -3331,7 +3405,11 @@ def cloud_read(stage: int) -> tuple[Response, int]:
         normalized = io.BytesIO()
         image.save(normalized, format="JPEG", quality=88, optimize=True)
         if stage == 1:
-            payload = _vision_reader(normalized.getvalue(), image.width, image.height)
+            source_language = request.headers.get("X-VillageLens-Source-Language", "")
+            if source_language in PHOTO_OCR_LANGUAGES:
+                payload = _vision_reader(normalized.getvalue(), image.width, image.height, source_language)
+            else:
+                payload = _vision_reader(normalized.getvalue(), image.width, image.height)
             payload["stage"] = 1
             payload["output_language"] = output_language
         elif stage == 2:

@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import io
 import json
+import shutil
 import subprocess
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from PIL import Image
@@ -66,7 +68,7 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b'id="quality-4" aria-label="Request strongest reading"', response.data)
         self.assertIn(b'id="owner-badge"', response.data)
         self.assertIn(b'id="app-version"', response.data)
-        self.assertIn(b'v2026-10-06.1', response.data)
+        self.assertIn(b'v2026-12-06.1', response.data)
         self.assertNotIn(b'user-scalable=no', response.data)
         self.assertNotIn(b'maximum-scale=1', response.data)
         self.assertIn(b"const appVersion=$('app-version').textContent.replace(/^v/,'')", response.data)
@@ -114,10 +116,11 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b'function readForUser', response.data)
         self.assertIn(b'function contextualTranslation', response.data)
         self.assertIn(b'function contextualWordTranslation', response.data)
-        self.assertIn(b'function sourceTextForBox', response.data)
+        self.assertIn(b'id="photo-language"', response.data)
+        self.assertIn(b'function commonSourceLanguage', response.data)
         self.assertIn(b'function untrustedOcr', response.data)
         self.assertIn(b'declaredKannada&&telugu>=5', response.data)
-        self.assertIn(b'if (!result||!box||untrustedOcr())', response.data)
+        self.assertIn(b'const source=result&&!untrustedOcr()?(result.lines||[]):[]', response.data)
         self.assertIn(b'if (untrustedOcr()) return []', response.data)
         self.assertIn(b'No reliable words are available.', response.data)
         self.assertIn(b'function acceptedStrongest', response.data)
@@ -216,7 +219,7 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b"stageFourAnalysisVersion='sol-ocr-review-v4'", response.data)
         self.assertIn(b'function objectExplanation', response.data)
         self.assertIn(b"id:'primary-text'", response.data)
-        self.assertIn(b'const source=result&&result.lines||[],translated=transcriptionLines()', response.data)
+        self.assertIn(b',translated=transcriptionLines()', response.data)
         self.assertIn(b"${index} of ${queue.length}", response.data)
         self.assertIn(b'function discardAudioContext', response.data)
         self.assertIn(b'if (audioContext) discardAudioContext()', response.data)
@@ -253,11 +256,11 @@ class ApiTests(unittest.TestCase):
             b'async function selectWord', 1,
         )[0]
         explicit_translation = read_flow.index(b'let translation=useContext?contextualTranslation(target)')
-        script_shortcut = read_flow.index(b'!needsTargetTranslation(source)')
+        script_shortcut = read_flow.index(b'!needsTargetTranslation(source,sourceLanguage)')
         self.assertLess(explicit_translation, script_shortcut)
         translation_wait = read_flow.index(b'await translateOnDemand')
         selection_guard = read_flow.index(b'if (request!==readingGeneration) return false', translation_wait)
-        first_speech = read_flow.index(b'await speak(source)', translation_wait)
+        first_speech = read_flow.index(b'await speak(source,sourceLanguage)', translation_wait)
         self.assertLess(translation_wait, selection_guard)
         self.assertLess(selection_guard, first_speech)
         self.assertIn(b'function primaryReadingRegion', response.data)
@@ -326,10 +329,10 @@ class ApiTests(unittest.TestCase):
             "stage_4": "gpt-5.6-sol",
         })
         self.assertEqual(response.get_json()["stage_4"], "manual")
-        self.assertEqual(response.get_json()["app_version"], "2026-10-06.1")
+        self.assertEqual(response.get_json()["app_version"], "2026-12-06.1")
         page = self.client.get("/a/?tester=a3")
         self.addCleanup(page.close)
-        self.assertIn(b'v2026-10-06.1', page.data)
+        self.assertIn(b'v2026-12-06.1', page.data)
 
     def test_old_sol_and_astra_evidence_is_not_current(self) -> None:
         self.assertTrue(_current_reader_stage({
@@ -457,7 +460,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(value["start_url"], "/a/")
         self.assertEqual(value["display"], "standalone")
         self.assertEqual(value["share_target"]["action"], "/a/share-target")
-        self.assertIn(b"const APP_VERSION = '2026-10-06.1'", worker.data)
+        self.assertIn(b"const APP_VERSION = '2026-12-06.1'", worker.data)
         self.assertEqual(value["share_target"]["params"]["files"][0]["name"], "image")
         self.assertEqual(worker.status_code, 200)
         self.assertEqual(manifest.headers["Cache-Control"], "no-cache, max-age=0")
@@ -559,6 +562,55 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data, b"chinese-audio")
         synthesize.assert_called_once_with("香港美心月餅", "cmn-CN")
+
+    @patch("api.app._storage_bucket", return_value=None)
+    @patch("api.app._synthesize_speech", return_value=b"travel-audio")
+    def test_photo_source_speech_accepts_travel_locales(
+        self, synthesize: object, storage_bucket: object,
+    ) -> None:
+        samples = {
+            "es-ES": "Prohibido el paso de vehículos",
+            "ca-ES": "Carrer del Pas de l’Ensenyança",
+            "pt-PT": "CORRENTES FORTES",
+            "ar-XA": "المدينة القديمة",
+            "fr-FR": "À bientôt",
+        }
+        for language, text in samples.items():
+            with self.subTest(language=language):
+                response = self.client.post("/api/speech", json={"text": text, "language": language})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data, b"travel-audio")
+                synthesize.assert_called_with(text, language)
+
+        response = self.client.post("/api/speech", json={"text": "CORRENTES FORTES", "language": "ar-XA"})
+        self.assertEqual(response.status_code, 400)
+
+    @patch("api.app.requests.post")
+    def test_photo_text_translation_sends_latin_and_arabic_source_to_provider(
+        self, provider: object,
+    ) -> None:
+        samples = [
+            ("es-ES", "Precio: 1,50 €", "Spanish", "Price: €1.50"),
+            ("ca-ES", "Antic convent", "Catalan", "Former convent"),
+            ("pt-PT", "CORRENTES FORTES", "European Portuguese", "Strong currents"),
+            ("ar-XA", "المدينة القديمة / ANCIENNE MEDINA", "Arabic", "Old Medina"),
+        ]
+        for language, text, source_name, translation in samples:
+            with self.subTest(language=language), patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}):
+                provider.return_value.status_code = 200
+                provider.return_value.json.return_value = {"output": [{"content": [{
+                    "type": "output_text", "text": json.dumps({"translation_kn": translation}),
+                }]}]}
+                response = self.client.post(
+                    "/api/translate", headers={"X-VillageLens-Output-Language": "en"},
+                    json={"text": text, "source_language": language},
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.get_json()["translation_kn"], translation)
+                payload = provider.call_args.kwargs["json"]["input"][0]["content"][0]["text"]
+                self.assertIn(source_name, payload)
+                self.assertIn("negation, prices", payload)
+                self.assertTrue(payload.endswith(text))
 
     @patch("api.app._openai_translate", return_value={"translation_kn": "Mooncake", "output_language": "en"})
     def test_english_translation_does_not_treat_mixed_han_and_latin_as_english(
@@ -1077,6 +1129,74 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(value["reader"]["input_size"], {"width": 320, "height": 120})
         self.assertIn("eng+kan", run.call_args.args[0])
         self.assertEqual(response.headers["Cache-Control"], "no-store")
+
+    @unittest.skipUnless(shutil.which("tesseract"), "requires a local Tesseract binary")
+    @patch("api.app._store_capture", return_value=False)
+    def test_public_travel_photos_have_immediate_translatable_source_lines(self, store: object) -> None:
+        fixtures = Path(__file__).parent / "fixtures" / "travel"
+        samples = [
+            ("santander", "es-ES", "paso de vehículos"),
+            ("barcelona", "ca-ES", "ANTIC CONVENT DE LA"),
+            ("furnas", "pt-PT", "CORRENTES FORTES"),
+            ("fez", "ar-XA", "المدينة القديمة"),
+            ("tangier", "fr-FR", "La Kasbah de Tanger"),
+        ]
+        for fixture, language, text in samples:
+            with self.subTest(language=language):
+                response = self.client.post(
+                    "/api/capture", data=(fixtures / f"{fixture}.jpg").read_bytes(),
+                    content_type="image/jpeg", headers={
+                        "X-VillageLens-Output-Language": "en",
+                        "X-VillageLens-Source-Language": language,
+                        "X-VillageLens-Capture-Source": "photo-library-v1",
+                    },
+                )
+                self.assertEqual(response.status_code, 200)
+                result = response.get_json()
+                self.assertEqual(result["source_language"], language)
+                self.assertFalse(result["retained"])
+                self.assertTrue(any(
+                    text in line["text"] and line["language"] == language for line in result["lines"]
+                ), result["lines"])
+
+    @patch("google.cloud.vision.ImageAnnotatorClient")
+    def test_cloud_photo_read_keeps_languages_and_arabic_word_order(self, vision_client: object) -> None:
+        from google.cloud import vision
+
+        def word(text: str, x: int, y: int, language: str = "") -> dict:
+            value = {
+                "symbols": [{"text": character} for character in text],
+                "bounding_box": {"vertices": [
+                    {"x": x, "y": y}, {"x": x + 65, "y": y},
+                    {"x": x + 65, "y": y + 17}, {"x": x, "y": y + 17},
+                ]},
+                "confidence": 0.95,
+            }
+            if language:
+                value["property"] = {"detected_languages": [{"language_code": language, "confidence": 0.95}]}
+            return value
+
+        vision_client.return_value.document_text_detection.return_value = vision.AnnotateImageResponse(
+            full_text_annotation={"pages": [{"blocks": [{"paragraphs": [
+                {
+                    "property": {"detected_languages": [{"language_code": "ar-MA", "confidence": 0.92}]},
+                    "words": [word("المدينة", 120, 5), word("القديمة", 50, 5)],
+                },
+                {"words": [word("ANCIENNE", 40, 28, "fr"), word("MEDINA", 112, 28, "fr")]},
+                {"words": [word("Vehículos", 40, 51, "es"), word("Saída", 40, 81, "pt-PT")]},
+                {"words": [word("Sortida", 40, 101, "ca")]},
+            ]}]}]},
+        )
+        response = self.client.post("/api/read/1", data=image_bytes(), content_type="image/jpeg")
+        self.assertEqual(response.status_code, 200)
+        result = response.get_json()
+        self.assertEqual([(line["text"], line["language"]) for line in result["lines"]], [
+            ("المدينة القديمة", "ar-XA"), ("ANCIENNE MEDINA", "fr-FR"),
+            ("Vehículos", "es-ES"), ("Saída", "pt-PT"), ("Sortida", "ca-ES"),
+        ])
+        self.assertEqual(
+            result["lines"][0]["word_ids"], [word["id"] for word in result["words"][:2]],
+        )
 
     @patch("api.app._store_capture", return_value=False)
     @patch("api.app.subprocess.run")
