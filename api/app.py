@@ -70,7 +70,7 @@ OPENAI_TRANSLATION_MODEL = os.environ.get("VILLAGELENS_TRANSLATION_MODEL", "gpt-
 OPENAI_STAGE_TWO_ANALYSIS_VERSION = "luna-compact-v1"
 OPENAI_STAGE_THREE_ANALYSIS_VERSION = "terra-ocr-grounded-v4"
 OPENAI_STAGE_FOUR_ANALYSIS_VERSION = "sol-ocr-review-v4"
-APP_VERSION = "2026-12-06.1"
+APP_VERSION = "2026-12-06.2"
 DEFAULT_OCR_LANGUAGES = ("eng", "kan")
 PHOTO_OCR_LANGUAGES = {
     "es-ES": ("spa", "eng"),
@@ -2157,7 +2157,10 @@ def speech() -> Response | tuple[Response, int]:
         return jsonify(error="SPEECH_TEXT_REQUIRED"), 400
     if len(text) > MAX_SPEECH_CHARACTERS:
         return jsonify(error="SPEECH_TEXT_TOO_LONG"), 400
-    if language not in SPEECH_VOICES or not SPEECH_LANGUAGE_PATTERNS[language].search(text):
+    number_only = any(character.isdecimal() for character in text) and not any(
+        character.isalpha() for character in text
+    )
+    if language not in SPEECH_VOICES or not (number_only or SPEECH_LANGUAGE_PATTERNS[language].search(text)):
         return jsonify(error="SPEECH_LANGUAGE_UNSUPPORTED"), 400
 
     cache_name = _speech_cache_name(text, language)

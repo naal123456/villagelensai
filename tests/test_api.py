@@ -68,7 +68,7 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b'id="quality-4" aria-label="Request strongest reading"', response.data)
         self.assertIn(b'id="owner-badge"', response.data)
         self.assertIn(b'id="app-version"', response.data)
-        self.assertIn(b'v2026-12-06.1', response.data)
+        self.assertIn(b'v2026-12-06.2', response.data)
         self.assertNotIn(b'user-scalable=no', response.data)
         self.assertNotIn(b'maximum-scale=1', response.data)
         self.assertIn(b"const appVersion=$('app-version').textContent.replace(/^v/,'')", response.data)
@@ -256,7 +256,7 @@ class ApiTests(unittest.TestCase):
             b'async function selectWord', 1,
         )[0]
         explicit_translation = read_flow.index(b'let translation=useContext?contextualTranslation(target)')
-        script_shortcut = read_flow.index(b'!needsTargetTranslation(source,sourceLanguage)')
+        script_shortcut = read_flow.index(b'const needsTranslation=needsTargetTranslation(source,sourceLanguage)')
         self.assertLess(explicit_translation, script_shortcut)
         translation_wait = read_flow.index(b'await translateOnDemand')
         selection_guard = read_flow.index(b'if (request!==readingGeneration) return false', translation_wait)
@@ -329,10 +329,10 @@ class ApiTests(unittest.TestCase):
             "stage_4": "gpt-5.6-sol",
         })
         self.assertEqual(response.get_json()["stage_4"], "manual")
-        self.assertEqual(response.get_json()["app_version"], "2026-12-06.1")
+        self.assertEqual(response.get_json()["app_version"], "2026-12-06.2")
         page = self.client.get("/a/?tester=a3")
         self.addCleanup(page.close)
-        self.assertIn(b'v2026-12-06.1', page.data)
+        self.assertIn(b'v2026-12-06.2', page.data)
 
     def test_old_sol_and_astra_evidence_is_not_current(self) -> None:
         self.assertTrue(_current_reader_stage({
@@ -460,7 +460,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(value["start_url"], "/a/")
         self.assertEqual(value["display"], "standalone")
         self.assertEqual(value["share_target"]["action"], "/a/share-target")
-        self.assertIn(b"const APP_VERSION = '2026-12-06.1'", worker.data)
+        self.assertIn(b"const APP_VERSION = '2026-12-06.2'", worker.data)
         self.assertEqual(value["share_target"]["params"]["files"][0]["name"], "image")
         self.assertEqual(worker.status_code, 200)
         self.assertEqual(manifest.headers["Cache-Control"], "no-cache, max-age=0")
@@ -529,6 +529,16 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(latin.get_json()["error"], "SPEECH_LANGUAGE_UNSUPPORTED")
         self.assertEqual(empty.get_json()["error"], "SPEECH_TEXT_REQUIRED")
         self.assertEqual(long_text.get_json()["error"], "SPEECH_TEXT_TOO_LONG")
+
+    @patch("api.app._storage_bucket", return_value=None)
+    @patch("api.app._synthesize_speech", return_value=b"year-audio")
+    def test_speech_accepts_numbers_but_rejects_punctuation_only(self, synthesize: object, storage: object) -> None:
+        year = self.client.post("/api/speech", json={"language": "fr-FR", "text": "(1700)"})
+        punctuation = self.client.post("/api/speech", json={"language": "fr-FR", "text": "( · )"})
+
+        self.assertEqual(year.status_code, 200)
+        self.assertEqual(punctuation.status_code, 400)
+        synthesize.assert_called_once_with("(1700)", "fr-FR")
 
     @patch("api.app._storage_bucket", return_value=None)
     @patch("api.app._synthesize_speech", return_value=b"native-audio")

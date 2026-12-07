@@ -184,13 +184,13 @@
         <button id="select-object" aria-label="Select an object for information" data-tip="Select object">◎</button>
         <button id="infer-global" aria-label="Explain the whole image" data-tip="Explain image">💡</button>
         <button id="ask" aria-label="Ask a spoken question about this image" data-tip="Ask">🎤</button>
-        <button id="install" aria-label="Keep VillageLens on this phone" data-tip="Install">📲</button>
+        <button id="install" aria-label="Add VillageLens to the Home Screen" data-tip="Add to Home Screen">📲</button>
       </nav>
       <div class="quality" aria-label="Reading confidence">
         <span class="bar" id="quality-1"></span><span class="bar" id="quality-2"></span>
         <span class="bar" id="quality-3"></span><button class="bar" id="quality-4" aria-label="Request strongest reading" data-tip="Request strongest reading"></button>
         <span id="quality-timer">—</span>
-        <span id="app-version" aria-label="Tester and app version">v2026-12-06.1</span>
+        <span id="app-version" aria-label="Tester and app version">v2026-12-06.2</span>
       </div>
       <p id="mic-status" role="status" aria-live="assertive" hidden></p>
       <label id="photo-language-label" hidden>New photo language
@@ -247,7 +247,7 @@
     </div>
     <div id="current" lang="kn"></div>
     <section id="conversation" aria-live="polite" hidden>
-      <h2>ಪ್ರಶ್ನೆಗಳು ಮತ್ತು ಉತ್ತರಗಳು · Questions and answers</h2>
+      <h2>ಪ್ರಶ್ನೆಗಳು ಮತ್ತು ಉತ್ತರಗಳು</h2>
       <div id="conversation-turns"></div>
     </section>
     <button id="stop" aria-label="Stop reading" data-tip="Stop reading">■</button>
@@ -409,17 +409,19 @@
       $('welcome-camera').querySelector('small').textContent='Camera';
       $('welcome-photos').querySelector('small').textContent='Photos';
       const labels={word:['A','One word'],sentence:['A B C','One line'],language:['EN / ಕ','Change language'],
-        meaning:['◎ / 💡','Selected area or whole meaning'],question:['🎤','Ask a question'],install:['📲','Keep on phone']};
+        meaning:['◎ / 💡','Selected area or whole meaning'],question:['🎤','Ask a question'],install:['📲','Add to Home Screen']};
       document.querySelectorAll('#welcome-help [data-help]').forEach(button=>{
         const [icon,label]=labels[button.dataset.help]; button.querySelector('strong').textContent=icon;
         button.querySelector('span').textContent=label;
       });
       $('position').textContent='New picture';
       $('status').textContent='Tap the camera, or touch the yellow box below.';
+      conversation.querySelector('h2').textContent='Questions and answers';
+      current.lang='en';
       const aria={
         'mode-word':'Touch one word','mode-sentence':'Touch one sentence','play-words':'Read every word',
         'play-sentences':'Read every sentence','select-object':'Select an area to read and explain',
-        'infer-global':'Explain the whole image','ask':'Ask a spoken question','install':'Keep VillageLens on this phone',
+        'infer-global':'Explain the whole image','ask':'Ask a spoken question','install':'Add VillageLens to the Home Screen',
         'photos':'Choose a photo from this phone','camera':'Take a picture','previous':'Previous saved image','next':'Next saved image','stop':'Stop reading',
       };
       Object.entries(aria).forEach(([id,label])=>$(id).setAttribute('aria-label',label));
@@ -436,6 +438,7 @@
       };
       Object.entries(aria).forEach(([id,label])=>$(id).setAttribute('aria-label',label));
       $('mode-translate').dataset.tip='ಭಾಷೆ: ಕನ್ನಡ';
+      $('install').dataset.tip='ಮುಖಪುಟಕ್ಕೆ ಸೇರಿಸಿ';
       const corners={nw:'ಮೇಲಿನ ಎಡ ಮೂಲೆ ಬದಲಿಸಿ',ne:'ಮೇಲಿನ ಬಲ ಮೂಲೆ ಬದಲಿಸಿ',sw:'ಕೆಳಗಿನ ಎಡ ಮೂಲೆ ಬದಲಿಸಿ',se:'ಕೆಳಗಿನ ಬಲ ಮೂಲೆ ಬದಲಿಸಿ'};
       document.querySelectorAll('.camera-resize').forEach(handle=>handle.setAttribute('aria-label',corners[handle.dataset.corner]));
     }
@@ -516,7 +519,7 @@
     }
     function showLanguageSwitchLoading(reference) {
       if (!reference||!reference.id) return;
-      stop(); resetImageZoom(); ++navigationGeneration; $('welcome').hidden=true; ownerBadge.hidden=true; conversation.hidden=true;
+      stop(); resetImageZoom(); ++navigationGeneration; result=null; $('welcome').hidden=true; ownerBadge.hidden=true;
       stage.style.display='inline-block'; stage.classList.add('loading'); overlay.textContent=''; current.textContent='';
       image.onload=()=>{ stage.classList.remove('loading'); alignOverlayToImage(); };
       image.src=reference.image_url||`/api/captures/${reference.id}/image`;
@@ -700,7 +703,10 @@
     }
     function startMicTimer() {
       clearInterval(micTimerId); const began=Date.now();
-      const update=()=>showMic('processing',`ಉತ್ತರವನ್ನು ಸಿದ್ಧಪಡಿಸುತ್ತಿದೆ… ${Math.floor((Date.now()-began)/1000)}s · Preparing answer…`);
+      const update=()=>{
+        const elapsed=Math.floor((Date.now()-began)/1000);
+        showMic('processing',englishMode?`Preparing answer… ${elapsed}s`:`ಉತ್ತರವನ್ನು ಸಿದ್ಧಪಡಿಸುತ್ತಿದೆ… ${elapsed} ಸೆ`);
+      };
       update(); micTimerId=setInterval(update,1000);
     }
     function stopMicTimer() { clearInterval(micTimerId); micTimerId=0; }
@@ -711,7 +717,7 @@
         const node=document.createElement('article'); node.className='turn';
         const question=document.createElement('p'); question.className='question';
         question.textContent=`${index+1}. 🎤 ${turn.question}`;
-        const answer=document.createElement('p'); answer.className='answer'; answer.lang='kn';
+        const answer=document.createElement('p'); answer.className='answer'; answer.lang=outputLanguage;
         answer.textContent=`🔊 ${turn.answer_kn}`; answer.onclick=()=>speak(turn.answer_kn);
         node.append(question,answer); conversationTurns.appendChild(node);
       }
@@ -743,10 +749,16 @@
     }
     function stop(keepControl=false) {
       playbackGeneration++; readingGeneration++; stopSpeechOnly();
-      lastSpokenSourceLanguage='';
+      if (!keepControl) lastSpokenSourceLanguage='';
       if (activeTranslationController) { activeTranslationController.abort(); activeTranslationController=null; }
+      if (!micStatus.hidden) status.textContent='';
+      micStatus.hidden=true; micStatus.textContent=''; delete micStatus.dataset.state;
+      current.textContent=''; conversation.hidden=true;
+      stopMicTimer();
       clearTimeout(recordingTimer); recordingTimer=0;
-      if (activeRecorder&&activeRecorder.state!=='inactive') { try { activeRecorder.stop(); } catch (_) {} }
+      const recorder=activeRecorder; activeRecorder=null;
+      if (recorder&&recorder.state!=='inactive') { try { recorder.stop(); } catch (_) {} }
+      askButton.textContent='🎤'; askButton.classList.remove('recording');
       stage.classList.remove('playing');
       document.querySelectorAll('.underline,.object-region').forEach(node => node.classList.remove('active'));
       overlay.querySelectorAll('.focus-region').forEach(node=>node.remove());
@@ -758,6 +770,7 @@
       clearInterval(timerId); timerOwner=null; timer.textContent='—';
     }
     function beginTimer(owner,originalStart=Date.now()) {
+      if (gallery[galleryIndex]!==owner) return;
       timerOwner=owner;
       started=originalStart; clearInterval(timerId); timer.textContent=`${Math.floor((Date.now()-started)/1000)}s`;
       timerId=setInterval(()=>timer.textContent=`${Math.floor((Date.now()-started)/1000)}s`,1000);
@@ -906,13 +919,13 @@
           language=segments.length?segments[segments.length-1].language:'';
           if (!language) {
             const next=chunks.slice(index+1).find(value=>scriptLanguage(value,sourceLanguage))||'';
-            language=scriptLanguage(next,sourceLanguage)||'en-IN';
+            language=scriptLanguage(next,sourceLanguage)||sourceLanguage||'en-IN';
           }
         }
         if (segments.length&&segments[segments.length-1].language===language) segments[segments.length-1].text+=chunk;
         else segments.push({text:chunk,language});
       }
-      return segments.filter(segment=>segment.text.trim());
+      return segments.filter(segment=>/[\p{L}\p{N}]/u.test(segment.text));
     }
     function speechChunks(text,maxLength=420) {
       let remaining=text.trim(); const chunks=[];
@@ -980,8 +993,13 @@
           source.buffer=buffer; source.connect(context.destination);
           let finished=false;
           const finish=ok=>{ if (finished) return; finished=true;
+            clearTimeout(watchdog);
             if (activeAudioSource===source) activeAudioSource=null;
             if (activeAudioResolve===finish) activeAudioResolve=null; resolve(ok); };
+          const watchdog=setTimeout(()=>{
+            finish(false);
+            try { source.stop(); } catch (_) {}
+          },buffer.duration*1000+5000);
           activeAudioResolve=finish;
           source.onended=()=>finish(generation===speechGeneration);
           source.start();
@@ -1009,7 +1027,12 @@
           if (selectedVoice) utterance.voice=selectedVoice;
           let finished=false;
           const finish=value=>{ if (finished) return; finished=true;
+            clearTimeout(watchdog);
             if (activeSpeechResolve===finish) activeSpeechResolve=null; resolve(value); };
+          const watchdog=setTimeout(()=>{
+            finish({ok:false,error:'timeout'});
+            speechSynthesis.cancel();
+          },10000+segment.text.length*100);
           activeSpeechResolve=finish;
           utterance.onend=()=>finish({ok:generation===speechGeneration,error:''});
           utterance.onerror=event=>finish({ok:false,error:event.error||'speech-error'});
@@ -1060,7 +1083,7 @@
       const item=gallery[galleryIndex];
       if (!item) return false;
       try { localStorage.removeItem(failureKey(item,3)); } catch (_) {}
-      status.textContent='ಮೂರನೇ ಹಂತದ ಅರ್ಥವನ್ನು ಸಿದ್ಧಪಡಿಸುತ್ತಿದೆ… · Preparing meaning…';
+      status.textContent=englishMode?'Preparing meaning…':'ಚಿತ್ರದ ಅರ್ಥವನ್ನು ಸಿದ್ಧಪಡಿಸುತ್ತಿದೆ…';
       if (item.kind==='demo') {
         beginTimer(item);
         try {
@@ -1079,24 +1102,34 @@
       try {
         await ensureContext();
         if (generation!==playbackGeneration||activeControl!=='infer-global') return;
-        const sections=result&&(result.spoken_sections||[]);
+        const sections=result?.spoken_sections||[];
         const fallback=result&&(result.detailed_spoken_kn||result.brief_spoken_kn||result.summary_kn);
-        if (sections.length) {
-          status.textContent=englishMode?'Understanding the whole image':'ಚಿತ್ರದ ಅರ್ಥ';
-          const introduction=result&&(result.brief_spoken_kn||result.what_is_it_kn||'');
-          if (introduction) { current.textContent=introduction; if (!await speak(introduction)) return; }
-          for (const section of sections) {
-            if (introduction&&introduction.includes(section.text_kn)) continue;
-            activate(section,section.text_kn); if (!await speak(section.text_kn)) break;
-          }
-        } else if (fallback) { current.textContent=fallback; status.textContent='ಚಿತ್ರದ ಅರ್ಥ'; await speak(fallback); }
-        else {
-          current.textContent='Meaning unavailable · ಅರ್ಥ ಲಭ್ಯವಿಲ್ಲ';
-          status.textContent='ಮೂರನೇ ಹಂತ ಸಿಗಲಿಲ್ಲ. ಮತ್ತೆ ಚಿತ್ರ ತೆಗೆಯಿರಿ. · Stage 3 failed; retake the photo.';
-          await speak('ಅರ್ಥ ಸಿಗಲಿಲ್ಲ. ಮತ್ತೆ ಚಿತ್ರ ತೆಗೆಯಿರಿ.');
+        const introduction=result&&(result.brief_spoken_kn||result.what_is_it_kn||'');
+        const reading=sections.length?[
+          ...(introduction?[{text_kn:introduction}]:[]),
+          ...sections.filter(section=>section.text_kn&&!introduction?.includes(section.text_kn)),
+        ]:(fallback?[{text_kn:fallback}]:[]);
+        if (!reading.length) {
+          const message=englishMode?'Could not prepare the full explanation. Try a clearer photo.':
+            'ಚಿತ್ರದ ಅರ್ಥ ಸಿಗಲಿಲ್ಲ. ಇನ್ನೂ ಸ್ಪಷ್ಟವಾದ ಚಿತ್ರವನ್ನು ತೆಗೆಯಿರಿ.';
+          status.textContent=message; await speak(message); track('infer',false,Date.now()-began); return;
         }
-        track('infer',Boolean(fallback||sections.length),Date.now()-began);
-      } finally { finishAction('infer-global'); }
+        status.textContent=englishMode?'Understanding the whole image':'ಚಿತ್ರದ ಅರ್ಥ';
+        for (const section of reading) {
+          activate(section,section.text_kn);
+          const played=await speak(section.text_kn);
+          if (generation!==playbackGeneration) return;
+          if (!played) {
+            current.textContent=reading.map(part=>part.text_kn).join('\n\n');
+            status.textContent=englishMode?'Audio unavailable. The explanation is below.':
+              'ಧ್ವನಿ ಲಭ್ಯವಿಲ್ಲ. ಚಿತ್ರದ ಅರ್ಥ ಕೆಳಗಿದೆ.';
+            break;
+          }
+        }
+        track('infer',true,Date.now()-began);
+      } finally {
+        if (generation===playbackGeneration) finishAction('infer-global');
+      }
     }
     function translatedWord(word) {
       if (!word) return '';
@@ -1172,41 +1205,65 @@
       }
       return '';
     }
+    function sourceLanguageForTarget(target) {
+      const direct=target.language||'';
+      if (Object.hasOwn(travelLanguages,direct)||!result) return direct;
+      const line=target.line_id?lineForWord(target):target;
+      if (!line) return direct;
+      if (Object.hasOwn(travelLanguages,line.language||'')) return line.language;
+      const ids=new Set(line.word_ids?.length?line.word_ids:(line.ids||[])), counts=new Map();
+      let tagged=0;
+      for (const word of result.words||[]) {
+        if (!ids.has(word.id)||!word.language) continue;
+        tagged++;
+        counts.set(word.language,(counts.get(word.language)||0)+1);
+      }
+      for (const [language,count] of counts) {
+        if (Object.hasOwn(travelLanguages,language)&&count>=2&&count/tagged>=.65) return language;
+      }
+      return direct;
+    }
     async function readForUser(target,useContext=false) {
       const source=String(target&&target.text||'').trim(); if (!source) return false;
       const request=++readingGeneration; stopSpeechOnly();
       if (activeTranslationController) { activeTranslationController.abort(); activeTranslationController=null; }
-      const sourceLanguage=target.language||'';
+      const sourceLanguage=sourceLanguageForTarget(target);
       const language=sourceLanguageAnnouncement(source,sourceLanguage);
       const announceLanguage=language.info&&language.info.code!==lastSpokenSourceLanguage;
       activate(target,`${language.info?`[${language.info.name}]\n`:''}${source}`);
       if (language.info) status.textContent=englishMode?`${language.info.name} text`:`${language.info.kn} ಪಠ್ಯ`;
       if (target.semanticText) { current.textContent=target.semanticText; return speak(target.semanticText); }
       let translation=useContext?contextualTranslation(target):contextualWordTranslation(target);
-      if (translation&&translation.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,'')===
-          source.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,'')) translation='';
-      if (!translation&&!needsTargetTranslation(source,sourceLanguage)) {
-        if (announceLanguage&&language.text&&!await speak(language.text)) return false;
-        if (language.info) lastSpokenSourceLanguage=language.info.code;
-        return request===readingGeneration&&speak(source,sourceLanguage);
+      const comparable=text=>String(text||'').normalize('NFC').toLocaleLowerCase()
+        .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,'').replace(/\s+/g,' ');
+      const isSame=text=>comparable(text)===comparable(source);
+      const unknownLatin=englishMode&&!sourceLanguage&&/\p{Script=Latin}/u.test(source)&&
+        (target.line_id||target.word_ids?.length||target.ids?.length)&&
+        result?.words?.some(word=>Object.hasOwn(travelLanguages,word.language||''));
+      const needsTranslation=needsTargetTranslation(source,sourceLanguage)||unknownLatin;
+      if (needsTranslation&&(!translation||isSame(translation))) {
+        translation=translatedWord({text:source});
+        if (!translation||isSame(translation)) translation=await translateOnDemand(source,sourceLanguage);
       }
-      if (!translation) translation=translatedWord({text:source});
-      if (!translation) translation=await translateOnDemand(source,sourceLanguage);
       if (request!==readingGeneration) return false;
-      if (!translation) {
-        if (englishMode) status.textContent='English translation unavailable.';
-        if (announceLanguage&&language.text&&!await speak(language.text)) return false;
-        if (language.info) lastSpokenSourceLanguage=language.info.code;
-        return request===readingGeneration&&speak(source,sourceLanguage);
+      if (englishMode&&needsTranslation&&!translation) status.textContent='English translation unavailable.';
+      if (translation&&!isSame(translation)) {
+        current.textContent=`${language.info?`[${language.info.name}]\n`:''}${source}\n${translation}`;
       }
-      const bridge=englishMode?'In English, this means:':'ಕನ್ನಡದಲ್ಲಿ ಇದರ ಅರ್ಥ:';
-      current.textContent=`${language.info?`[${language.info.name}]\n`:''}${source}\n${translation}`;
-      if (announceLanguage&&language.text&&!await speak(language.text)) return false;
+      if (announceLanguage&&language.text) await speak(language.text);
+      if (request!==readingGeneration) return false;
       if (language.info) lastSpokenSourceLanguage=language.info.code;
-      if (request!==readingGeneration) return false;
       const sourcePlayed=await speak(source,sourceLanguage);
-      if (request!==readingGeneration||(!sourcePlayed&&!Object.hasOwn(travelLanguages,sourceLanguage))) return false;
-      return speak(`${bridge} ${translation}`);
+      if (request!==readingGeneration) return false;
+      let played=sourcePlayed;
+      if (translation&&!isSame(translation)) {
+        const bridge=englishMode?'In English, this means:':'ಕನ್ನಡದಲ್ಲಿ ಇದರ ಅರ್ಥ:';
+        played=await speak(`${bridge} ${translation}`);
+      }
+      if (!played&&request===readingGeneration) {
+        status.textContent=englishMode?'Audio unavailable. The reading is below.':'ಧ್ವನಿ ಲಭ್ಯವಿಲ್ಲ. ಓದುವ ಪಠ್ಯ ಕೆಳಗಿದೆ.';
+      }
+      return played;
     }
     async function selectWord(word) {
       if (mode==='object') return;
@@ -1230,7 +1287,8 @@
       }
       const semanticGroup=groupedWords(result.words||[]).find(item=>item.ids&&item.ids.includes(word.id));
       const target=mode==='sentence' ? lineForWord(word) : (semanticGroup||word);
-      if (!target) return; track(mode==='sentence'?'line':'word'); await readForUser(target,mode==='sentence');
+      if (!target) return;
+      stop(true); track(mode==='sentence'?'line':'word'); await readForUser(target,mode==='sentence');
     }
     function addUnderline(target,box) {
       const line=document.createElementNS('http://www.w3.org/2000/svg','line');
@@ -1476,7 +1534,7 @@
         const hit=document.createElementNS('http://www.w3.org/2000/svg','rect');
         for (const key of ['x','y','width','height']) hit.setAttribute(key,line.box[key]);
         hit.setAttribute('rx','6'); hit.setAttribute('class','transcription-region');
-        hit.addEventListener('click',event=>{ event.stopPropagation(); activate(line,line.text); track('line'); readForUser(line,true); });
+        hit.addEventListener('click',event=>{ event.stopPropagation(); stop(true); track('line'); readForUser(line,true); });
         overlay.appendChild(hit);
       }
       if (effectiveLines().length) status.textContent=englishMode?'Tap a line to hear the original and English.':'ಸಾಲನ್ನು ಸ್ಪರ್ಶಿಸಿ.';
@@ -1494,7 +1552,7 @@
     }
     function renderContextRegions() { renderObjects(); renderTranscriptions(); renderVerifiedRegions(); renderCalendarRegions(); }
     function render(value,markStageOne=true) {
-      result=value; overlay.textContent=''; current.textContent='';
+      result=value; overlay.textContent='';
       overlay.setAttribute('viewBox',`0 0 ${value.image_size.width} ${value.image_size.height}`);
       alignOverlayToImage();
       const words=untrustedOcr(value)?[]:(value.words||[]);
@@ -1582,6 +1640,7 @@
     async function showGallery(index) {
       if (!gallery.length) return;
       stop(); resetImageZoom(); defaultWordMode(); const navigation=++navigationGeneration;
+      result=null;
       $('welcome').hidden=true;
       galleryIndex=(index+gallery.length)%gallery.length; const item=gallery[galleryIndex];
       renderConversation(item);
@@ -1592,7 +1651,7 @@
       ownerBadge.hidden=false;
       ownerBadge.textContent=item.kind==='demo'?'DEMO IMAGE':
         (owner?`${owner}${ownerName}`:'UNASSIGNED · OLDER CAPTURE');
-      status.textContent='ಚಿತ್ರವನ್ನು ಸಿದ್ಧಪಡಿಸುತ್ತಿದೆ…';
+      status.textContent=englishMode?'Opening the saved photo…':'ಚಿತ್ರವನ್ನು ಸಿದ್ಧಪಡಿಸುತ್ತಿದೆ…';
       current.textContent=''; overlay.textContent=''; stage.style.display='inline-block'; stage.classList.add('loading'); resetQuality();
       for (const stageNumber of item.handoff_completed_stages||[]) {
         if (enabledStages.includes(stageNumber)) $('quality-'+stageNumber).classList.add('ready');
@@ -1615,7 +1674,10 @@
           startCloudReaders(item);
         }
       }
-      catch (_) { if (navigation===navigationGeneration) status.textContent='ಈ ಉಳಿಸಿದ ಚಿತ್ರವನ್ನು ಓದಲು ಆಗಲಿಲ್ಲ.'; }
+      catch (_) {
+        if (navigation===navigationGeneration) status.textContent=englishMode?
+          'Could not read this saved photo.':'ಈ ಉಳಿಸಿದ ಚಿತ್ರವನ್ನು ಓದಲು ಆಗಲಿಲ್ಲ.';
+      }
     }
     async function loadGallery() {
       try {
@@ -2012,15 +2074,25 @@
     async function startCloudReaders(item,blob) {
       const missing=automaticStages.filter(stageNumber=>!readCachedStage(item,stageNumber));
       const cooling=missing.filter(stageNumber=>coolingDown(item,stageNumber));
-      cooling.filter(stageNumber=>stageNumber!==1).forEach(stageNumber=>$('quality-'+stageNumber).classList.add('failed'));
+      if (gallery[galleryIndex]===item) {
+        cooling.filter(stageNumber=>stageNumber!==1).forEach(stageNumber=>$('quality-'+stageNumber).classList.add('failed'));
+      }
       const requested=missing.filter(stageNumber=>!cooling.includes(stageNumber));
       if (!missing.length) {
         endTimer(item);
         const strongest=readCachedStage(item,4);
-        status.textContent=strongest?strongestStatus(strongest):'3/4 reading stages ready. Tap the fourth bar for the strongest reading.';
+        if (gallery[galleryIndex]===item) {
+          status.textContent=strongest?strongestStatus(strongest):'3/4 reading stages ready. Tap the fourth bar for the strongest reading.';
+        }
         return;
       }
-      if (!requested.length) { endTimer(item); status.textContent='ಮೊದಲ ಓದುವಿಕೆ ಸಿದ್ಧವಾಗಿದೆ. Cloud reading is cooling down.'; return; }
+      if (!requested.length) {
+        endTimer(item);
+        if (gallery[galleryIndex]===item) status.textContent=englishMode?
+          'Initial reading is ready. Try the full reading again in a few minutes.':
+          'ಮೊದಲ ಓದುವಿಕೆ ಸಿದ್ಧವಾಗಿದೆ. ಕೆಲವು ನಿಮಿಷಗಳ ನಂತರ ಪೂರ್ಣ ಓದುವಿಕೆಗೆ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.';
+        return;
+      }
       if (item.cloudPromise) { beginTimer(item,item.cloudStartedAt); await item.cloudPromise; return; }
       item.cloudStartedAt=item.cloudAttempted?Date.now():(item.startedAt||Date.now());
       item.cloudAttempted=true; beginTimer(item,item.cloudStartedAt);
@@ -2084,6 +2156,7 @@
     }
     async function useCapture(file,captureMeta={}) {
       if (!file) return; stop(); resetImageZoom(); defaultWordMode(); const navigation=++navigationGeneration; resetQuality();
+      result=null; overlay.textContent='';
       const imported=captureMeta.source==='photo-library-v1';
       const captureLabel=imported?(englishMode?'Imported photo':'ಆಯ್ಕೆ ಮಾಡಿದ ಚಿತ್ರ'):(englishMode?'Captured photo':'ತೆಗೆದ ಚಿತ್ರ');
       status.textContent=englishMode?(imported?'Reading the selected photo…':'Reading the new photo…'):'ಚಿತ್ರವನ್ನು ಓದುತ್ತಿದೆ…';
@@ -2095,8 +2168,8 @@
       const item={id:captureId,label:captureLabel,capture_code:captureCode,kind:'capture',image_url:objectUrl,result:null,
         tester_id:testerId,tester_name:testerId==='a3'?'Reviewer':'',startedAt:Date.now()};
       renderConversation(item);
-      beginTimer(item,item.startedAt);
       gallery.splice(Math.min(2,gallery.length),0,item); galleryIndex=gallery.indexOf(item);
+      beginTimer(item,item.startedAt);
       if (reviewMode) populateGalleryTools();
       position.textContent=`${captureCode} · ${captureLabel}  ${galleryIndex+1}/${gallery.length}`;
       ownerBadge.hidden=false; ownerBadge.textContent=testerId?testerId.toUpperCase():'UNASSIGNED';
@@ -2122,9 +2195,12 @@
         item.capture_code=`${captureCode} · NOT SAVED`;
         if (gallery[galleryIndex]===item) position.textContent=`${item.capture_code}  ${galleryIndex+1}/${gallery.length}`;
         track('capture',false,Date.now()-item.startedAt);
-        endTimer(item); $('quality-1').classList.add('failed');
-        if (navigation===navigationGeneration) status.textContent=englishMode?
-          'This photo could not be read. Please try again.':'ಈ ಚಿತ್ರವನ್ನು ಓದಲು ಆಗಲಿಲ್ಲ. ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ.';
+        endTimer(item);
+        if (navigation===navigationGeneration&&gallery[galleryIndex]===item) {
+          $('quality-1').classList.add('failed');
+          status.textContent=englishMode?'This photo could not be read. Please try again.':
+            'ಈ ಚಿತ್ರವನ್ನು ಓದಲು ಆಗಲಿಲ್ಲ. ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ.';
+        }
       }
       finally { input.value=''; photoInput.value=''; if (image.src!==objectUrl) URL.revokeObjectURL(objectUrl); }
     }
@@ -2435,37 +2511,35 @@
         clearTimeout(recordingTimer); recordingTimer=0;
         askButton.textContent='⏳'; askButton.classList.remove('recording');
         startMicTimer();
-        status.textContent='ಪ್ರಶ್ನೆಯನ್ನು ಸಿದ್ಧಪಡಿಸುತ್ತಿದೆ… · Preparing question…';
+        status.textContent=englishMode?'Preparing your question…':'ಪ್ರಶ್ನೆಯನ್ನು ಸಿದ್ಧಪಡಿಸುತ್ತಿದೆ…';
         activeRecorder.stop(); return;
       }
-      askButton.textContent='…';
-      showMic('starting','ಮೈಕ್ ಪ್ರಾರಂಭವಾಗುತ್ತಿದೆ… · Starting microphone…');
       track('question_tap');
       const item=gallery[galleryIndex];
       const savedCapture=item&&item.kind==='capture'&&/^[0-9a-f]{32}$/.test(item.id)&&
         (item.retained===true||item.result&&item.result.retained===true);
       const demo=item&&item.kind==='demo'&&/^(?:demo-i1|demo-i2)$/.test(item.id);
-      stop();
-      restoreQuestionFocus(item);
       if (!savedCapture&&!demo) {
-        askButton.textContent='🎤'; showMic('blocked','ಈ ಚಿತ್ರ ಇನ್ನೂ ಉಳಿದಿಲ್ಲ. · This photo has not been saved yet.');
+        stop();
+        showMic('blocked',englishMode?'This photo is still being saved.':'ಈ ಚಿತ್ರ ಇನ್ನೂ ಉಳಿದಿಲ್ಲ.');
         current.textContent='🎤 ✕';
-        status.textContent='ಚಿತ್ರ ಉಳಿದ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ. · Try again after the photo is saved.';
+        status.textContent=englishMode?'Try again after the photo is saved.':'ಚಿತ್ರ ಉಳಿದ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.';
         track('question',false); return;
       }
       if (!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||typeof MediaRecorder==='undefined') {
-        askButton.textContent='🎤';
-        showMic('blocked','ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಮೈಕ್ ಲಭ್ಯವಿಲ್ಲ. · Microphone recording is unavailable in this browser.');
+        stop();
+        showMic('blocked',englishMode?'This browser cannot record microphone audio.':'ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಮೈಕ್ ಲಭ್ಯವಿಲ್ಲ.');
         current.textContent='🎤 ✕';
-        status.textContent='ಈ ಫೋನ್‌ನಲ್ಲಿ ಧ್ವನಿ ರೆಕಾರ್ಡಿಂಗ್ ಲಭ್ಯವಿಲ್ಲ. · Microphone recording is unavailable.';
+        status.textContent=englishMode?'Microphone recording is unavailable.':'ಈ ಫೋನ್‌ನಲ್ಲಿ ಧ್ವನಿ ರೆಕಾರ್ಡಿಂಗ್ ಲಭ್ಯವಿಲ್ಲ.';
         track('question',false); return;
       }
       if (!startAction('ask')) { askButton.textContent='🎤'; return; }
       askButton.textContent='…';
+      restoreQuestionFocus(item);
       const generation=playbackGeneration, began=Date.now(); let stream=null,recorder=null,phase='permission';
       try {
-        status.textContent='ಮೈಕ್ ಅನುಮತಿ ನೀಡಿ. · Allow microphone access.';
-        showMic('starting','ಮೈಕ್ ಅನುಮತಿ ನೀಡಿ. · Tap Allow for microphone access.');
+        status.textContent=englishMode?'Allow microphone access.':'ಮೈಕ್ ಅನುಮತಿ ನೀಡಿ.';
+        showMic('starting',status.textContent);
         stream=await navigator.mediaDevices.getUserMedia({audio:true});
         track('question_permission'); phase='recording';
         if (generation!==playbackGeneration||activeControl!=='ask') return;
@@ -2480,17 +2554,18 @@
         });
         activeRecorder=recorder; recorder.start(1000);
         askButton.textContent='⏹'; askButton.classList.add('recording'); current.textContent='🎤';
-        showMic('recording','ಈಗ ಮಾತನಾಡಿ. ಮುಗಿದಾಗ ಕೆಂಪು ⏹ ಒತ್ತಿ. · Recording—speak, then tap red ⏹.');
-        status.textContent='ಈಗ ಮಾತನಾಡಿ. ಮುಗಿದಾಗ 🎤 ಮತ್ತೆ ಒತ್ತಿ. · Speak now; tap 🎤 again when finished.';
+        status.textContent=englishMode?'Speak now, then tap ⏹.':'ಈಗ ಮಾತನಾಡಿ. ಮುಗಿದಾಗ ⏹ ಒತ್ತಿ.';
+        showMic('recording',status.textContent);
         recordingTimer=setTimeout(()=>{ if (recorder.state!=='inactive') { startMicTimer(); recorder.stop(); } },15000);
-        const audio=await recorded; clearTimeout(recordingTimer); recordingTimer=0; activeRecorder=null;
+        const audio=await recorded;
         stream.getTracks().forEach(track=>track.stop()); stream=null;
         if (generation!==playbackGeneration||activeControl!=='ask') return;
+        clearTimeout(recordingTimer); recordingTimer=0; activeRecorder=null;
         if (!audio.size) throw new Error('EMPTY_RECORDING');
         track('question_recording',true,Date.now()-began); phase='upload';
         askButton.textContent='⏳'; askButton.classList.remove('recording');
         if (!micTimerId) startMicTimer();
-        status.textContent='ಉತ್ತರವನ್ನು ಸಿದ್ಧಪಡಿಸುತ್ತಿದೆ… · Preparing answer…';
+        status.textContent=englishMode?'Preparing answer…':'ಉತ್ತರವನ್ನು ಸಿದ್ಧಪಡಿಸುತ್ತಿದೆ…';
         const extension=audio.type.includes('mp4')?'m4a':(audio.type.includes('webm')?'webm':'audio');
         const form=new FormData(); form.append('audio',audio,`question.${extension}`);
         form.append('history',JSON.stringify((item.conversation||[]).slice(-6).map(turn=>({
@@ -2504,40 +2579,46 @@
           method:'POST',headers:testerHeaders(),body:form,
         });
         const answer=await response.json(); if (!response.ok) throw new Error(answer.error||'QUESTION_FAILED');
+        if (generation!==playbackGeneration||activeControl!=='ask') return;
         track('question_upload',true,Date.now()-began); phase='answer';
         if (answer.evidence&&answer.evidence[0]) {
           item.questionFocus={box:answer.evidence[0].box,label:item.questionFocus&&item.questionFocus.label||''};
           addFocus(answer.evidence[0].box);
         }
         item.conversation=item.conversation||[];
-        item.conversation.push({question:answer.question||'ಪ್ರಶ್ನೆ',answer_kn:answer.answer_kn});
+        item.conversation.push({question:answer.question||(englishMode?'Question':'ಪ್ರಶ್ನೆ'),answer_kn:answer.answer_kn});
         renderConversation(item);
         stopMicTimer();
-        showMic('ready','ಉತ್ತರ ಸಿದ್ಧವಾಗಿದೆ. · Answer ready.');
-        current.textContent=answer.answer_kn; status.textContent='ಚಿತ್ರದ ಪ್ರಶ್ನೆಗೆ ಉತ್ತರ'; await speak(answer.answer_kn); track('question',true,Date.now()-began);
+        status.textContent='';
+        showMic('ready',englishMode?'Answer ready.':'ಉತ್ತರ ಸಿದ್ಧವಾಗಿದೆ.');
+        current.textContent=answer.answer_kn; await speak(answer.answer_kn); track('question',true,Date.now()-began);
       } catch (error) {
+        if (generation!==playbackGeneration||activeControl!=='ask') return;
         const code=String(error&&error.name||error&&error.message||'MIC_FAILED').replace(/[^A-Z0-9_-]/gi,'').slice(0,40);
         if (phase==='permission'&&(code==='NotAllowedError'||code==='SecurityError')) {
-          showMic('blocked','ಮೈಕ್ ತಡೆಯಲಾಗಿದೆ. iPhone Settings → Apps → Safari/Chrome → Microphone ಅನ್ನು ON ಮಾಡಿ. · Microphone is blocked in iPhone Settings.');
+          showMic('blocked',englishMode?'Microphone access is blocked. Check iPhone Settings for Safari or Chrome.':
+            'ಮೈಕ್ ಅನುಮತಿ ತಡೆಯಲಾಗಿದೆ. ಫೋನ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳಲ್ಲಿ ಬ್ರೌಸರ್‌ಗೆ ಮೈಕ್ ಅನುಮತಿ ನೀಡಿ.');
         } else if (phase==='permission'&&code==='NotFoundError') {
-          showMic('blocked','ಈ ಫೋನ್‌ನಲ್ಲಿ ಮೈಕ್ ಸಿಗಲಿಲ್ಲ. · No microphone was found.');
+          showMic('blocked',englishMode?'No microphone was found.':'ಈ ಫೋನ್‌ನಲ್ಲಿ ಮೈಕ್ ಸಿಗಲಿಲ್ಲ.');
         } else if (phase==='permission') {
-          showMic('blocked',`ಮೈಕ್ ತೆರೆಯಲಿಲ್ಲ (${code}). · Could not open microphone (${code}).`);
+          showMic('blocked',englishMode?`Could not open the microphone (${code}).`:'ಮೈಕ್ ತೆರೆಯಲಿಲ್ಲ.');
         } else if (phase==='recording') {
-          showMic('blocked',`ಧ್ವನಿ ದಾಖಲಾಗಲಿಲ್ಲ (${code}). · Recording failed (${code}).`);
+          showMic('blocked',englishMode?`Recording failed (${code}).`:'ಧ್ವನಿ ದಾಖಲಾಗಲಿಲ್ಲ.');
         } else {
-          showMic('blocked',`ಪ್ರಶ್ನೆ ಕಳುಹಿಸಲಾಗಲಿಲ್ಲ (${code}). · Question upload failed (${code}).`);
+          showMic('blocked',englishMode?`Question upload failed (${code}).`:'ಪ್ರಶ್ನೆ ಕಳುಹಿಸಲಾಗಲಿಲ್ಲ.');
         }
         track(phase==='permission'?'question_permission':phase==='recording'?'question_recording':'question_upload',false,Date.now()-began);
-        status.textContent='ಪ್ರಶ್ನೆಯನ್ನು ಕೇಳಲಾಗಲಿಲ್ಲ. ಮೇಲಿನ ಮೈಕ್ ಸಂದೇಶ ನೋಡಿ. · See the microphone message above.';
+        status.textContent=englishMode?'See the microphone message above.':'ಪ್ರಶ್ನೆಯನ್ನು ಕೇಳಲಾಗಲಿಲ್ಲ. ಮೇಲಿನ ಮೈಕ್ ಸಂದೇಶ ನೋಡಿ.';
         track('question',false,Date.now()-began);
       } finally {
-        stopMicTimer();
-        clearTimeout(recordingTimer); recordingTimer=0;
-        if (activeRecorder===recorder) activeRecorder=null;
         if (stream) stream.getTracks().forEach(track=>track.stop());
-        askButton.textContent='🎤'; askButton.classList.remove('recording');
-        finishAction('ask');
+        if (generation===playbackGeneration&&activeControl==='ask') {
+          stopMicTimer();
+          clearTimeout(recordingTimer); recordingTimer=0;
+          if (activeRecorder===recorder) activeRecorder=null;
+          askButton.textContent='🎤'; askButton.classList.remove('recording');
+          finishAction('ask');
+        }
       }
     }
     $('mode-word').onclick=()=>setMode('word','mode-word'); $('mode-sentence').onclick=()=>setMode('sentence','mode-sentence');
@@ -2615,17 +2696,23 @@
     });
     $('install').onclick=async()=>{
       stop(); activeControl='install'; $('install').classList.add('active'); working('install',true);
+      let message;
       if (installPrompt) {
         const prompt=installPrompt; installPrompt=null; await prompt.prompt();
         const choice=await prompt.userChoice;
         const accepted=choice&&choice.outcome==='accepted';
-        status.textContent=accepted?'ಮುಖಪುಟಕ್ಕೆ ಸೇರಿಸಲಾಗಿದೆ · Added to home screen':'ಸ್ಥಾಪನೆ ರದ್ದಾಗಿದೆ. ಮತ್ತೆ 📲 ಒತ್ತಿರಿ · Install cancelled. Tap 📲 again.';
-        speakRaw(accepted?'ಮುಖಪುಟಕ್ಕೆ ಸೇರಿಸಲಾಗಿದೆ.':'ಸ್ಥಾಪಿಸಲು ಮತ್ತೆ ಬಟನ್ ಒತ್ತಿರಿ.');
-        finishAction('install'); return;
+        message=englishMode?
+          (accepted?'Added to your Home Screen.':'Installation cancelled. Tap the Home Screen button to try again.'):
+          (accepted?'ಮುಖಪುಟಕ್ಕೆ ಸೇರಿಸಲಾಗಿದೆ.':'ಸ್ಥಾಪನೆ ರದ್ದಾಗಿದೆ. ಮತ್ತೆ ಮುಖಪುಟದ ಬಟನ್ ಒತ್ತಿರಿ.');
+      } else {
+        const ios=/iPad|iPhone|iPod/.test(navigator.userAgent);
+        message=englishMode?
+          (ios?'In Safari, tap Share, then Add to Home Screen.':'In Chrome, open the menu and choose Add to Home screen.'):
+          (ios?'ಸಫಾರಿಯಲ್ಲಿ ಶೇರ್ ಬಟನ್ ಒತ್ತಿ. ನಂತರ ಆಡ್ ಟು ಹೋಮ್ ಸ್ಕ್ರೀನ್ ಆಯ್ಕೆ ಮಾಡಿ.':
+            'ಕ್ರೋಮ್ ಮೆನು ಒತ್ತಿ. ನಂತರ ಆಡ್ ಟು ಹೋಮ್ ಸ್ಕ್ರೀನ್ ಆಯ್ಕೆ ಮಾಡಿ.');
       }
-      const ios=/iPad|iPhone|iPod/.test(navigator.userAgent);
-      status.textContent=ios?'ಸಫಾರಿಯ Share ⬆️ ಒತ್ತಿ, Add to Home Screen ಆಯ್ಕೆ ಮಾಡಿ.':'Chrome ಮೆನು ⋮ ಒತ್ತಿ, Add to Home screen ಆಯ್ಕೆ ಮಾಡಿ.';
-      speakRaw(ios?'ಕೆಳಗಿನ ಶೇರ್ ಬಟನ್ ಒತ್ತಿ. ನಂತರ ಆಡ್ ಟು ಹೋಮ್ ಸ್ಕ್ರೀನ್ ಆಯ್ಕೆ ಮಾಡಿ.':'ಕ್ರೋಮ್ ಮೆನು ಒತ್ತಿ. ನಂತರ ಆಡ್ ಟು ಹೋಮ್ ಸ್ಕ್ರೀನ್ ಆಯ್ಕೆ ಮಾಡಿ.');
+      status.textContent=message;
+      speakRaw(message);
       finishAction('install');
     };
     window.addEventListener('appinstalled',()=>{ $('install').hidden=true; installPrompt=null; });
