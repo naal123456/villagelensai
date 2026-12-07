@@ -2175,6 +2175,9 @@ def talk_turn(socket: Any) -> None:
     serve_turn(
         socket, request.args.get("source", ""), request.args.get("target", ""),
         profile_voice_id=voice, model=OPENAI_TRANSLATION_MODEL, response_text=_openai_output_text,
+        my_language=request.args.get("my_language", "en"),
+        other_language=request.args.get("other_language", ""),
+        reply_language=request.args.get("reply_language", ""),
     )
 
 

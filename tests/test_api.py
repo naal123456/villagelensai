@@ -173,6 +173,9 @@ class ApiTests(unittest.TestCase):
         talk_languages = response.data.split(b'id="talk-language"', 1)[1].split(b'</select>', 1)[0]
         self.assertIn(b'<option value="kn">Kannada</option>', talk_languages)
         self.assertIn(b'<option value="hi">Hindi</option>', talk_languages)
+        self.assertIn(b'<option value="auto">Detect automatically</option>', talk_languages)
+        self.assertIn(b'id="talk-listen"', response.data)
+        self.assertNotIn(b'id="talk-theirs"', response.data)
         self.assertIn(b'id="camera"', response.data)
         self.assertIn(b'id="camera-guide"', response.data)
         self.assertIn(b'id="camera-preview"', response.data)

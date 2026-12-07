@@ -43,7 +43,9 @@ async function talkHarness(config, {workletAvailable = true, openOnLoad = false,
     if (!elements.has(id)) {
       elements.set(id, {
         hidden: true, open: false, listeners: {}, parentElement: {classList: {add() {}}},
-        value: 'pt', selectedOptions: [{textContent: 'Portuguese (Portugal)'}],
+        value: id === 'talk-my-language' ? 'en' : 'auto',
+        options: ['auto', 'en', 'es', 'pt', 'kn', 'hi'].map(value => ({value})),
+        get selectedOptions() { return this.options.filter(option => option.value === this.value); },
         addEventListener(kind, fn) { this.listeners[kind] = fn; },
         showModal() { this.open = true; },
         close() { this.open = false; this.listeners.close(); },
@@ -84,7 +86,7 @@ async function talkHarness(config, {workletAvailable = true, openOnLoad = false,
     document: {getElementById: element, addEventListener() {}},
     location: {href: 'https://villagelensai.com/a/?tester=a3' + (openOnLoad ? '&talk=1' : ''), protocol: 'https:'},
     history: {replaceState: (_state, _title, url) => replacedUrls.push(url)},
-    AudioWorkletNode: Worklet, WebSocket: Socket, URL, URLSearchParams, ArrayBuffer,
+    AudioWorkletNode: Worklet, WebSocket: Socket, URL, URLSearchParams, ArrayBuffer, DataView,
     fetch: async (endpoint, options) => {
       if (endpoint === '/access/link') {
         assert.equal(options.method, 'POST');
@@ -122,7 +124,7 @@ test('pilot browsers awaiting enrollment can find Live Talk and get the next ste
   assert.match(app.element('talk-status').textContent, /signed A3 link in this browser/);
   assert.equal(app.element('talk-enrollment').hidden, false);
   assert.equal(app.element('talk-turn-controls').hidden, true);
-  await app.element('talk-mine').onclick();
+  await app.element('talk-listen').onclick();
   assert.equal(app.sockets.length, 0);
 });
 
@@ -174,52 +176,79 @@ test('Live Talk explains unsupported browser audio instead of hiding the button'
   app.element('talk-open').onclick();
   assert.match(app.element('talk-status').textContent, /browser that can access your microphone/);
   assert.equal(app.element('talk-turn-controls').hidden, true);
-  await app.element('talk-mine').onclick();
+  await app.element('talk-listen').onclick();
   assert.equal(app.sockets.length, 0);
 });
 
-test('a Portuguese-to-English turn sends live PCM, closes the mic and reuses audio for replay', async () => {
+function microphoneFrame(level) {
+  const buffer = new ArrayBuffer(3200);
+  const frame = new DataView(buffer);
+  for (let offset = 0; offset < buffer.byteLength; offset += 2) frame.setInt16(offset, level, true);
+  return buffer;
+}
+
+function sendMicrophone(app, level, count) {
+  for (let i = 0; i < count; i++) {
+    app.worklets[0].port.onmessage({data: microphoneFrame(level)});
+  }
+}
+
+test('one listening tap detects an utterance, plays the reply and listens for the next speaker', async () => {
   const app = await talkHarness({enabled: true});
-  assert.equal(app.element('talk-open').hidden, false);
   app.element('talk-open').onclick();
-  assert.equal(app.element('talk-turn-controls').hidden, false);
-  await app.element('talk-theirs').onclick();
-  const socket = app.sockets[0];
-  assert.equal(socket.url, 'wss://villagelensai.com/api/talk/turn?source=pt&target=en');
-  socket.event({type: 'ready', seconds: 15});
-  const frame = new ArrayBuffer(3200);
-  app.worklets[0].port.onmessage({data: frame});
-  socket.event({type: 'partial', text: 'Bom'});
-  assert.equal(app.element('talk-source').textContent, 'Bom');
-  await app.element('talk-theirs').onclick();
-  app.worklets[0].port.onmessage({data: 'finished'});
-  assert.deepEqual(socket.sent, [frame, 'finish']);
-  assert.ok(app.stopped() > 0);
-  assert.equal(app.closed(), 1);
-  socket.event({type: 'processing'});
-  socket.event({type: 'transcript', text: 'Bom dia.'});
-  socket.event({type: 'translation', text: 'Good morning.'});
-  const audio = new ArrayBuffer(100);
-  socket.event(audio);
-  socket.event({type: 'done'});
-  assert.equal(app.element('talk-translation').textContent, 'Good morning.');
+  await app.element('talk-listen').onclick();
+  assert.equal(app.element('talk-listen').textContent, 'Stop listening');
+  sendMicrophone(app, 0, 10);
+  assert.equal(app.sockets.length, 0);
+  sendMicrophone(app, 1800, 2);
+  const first = app.sockets[0];
+  assert.equal(first.url, 'wss://villagelensai.com/api/talk/turn?my_language=en&other_language=auto&reply_language=');
+  assert.equal(first.sent.length, 0);
+  first.event({type: 'ready', seconds: 15});
+  assert.equal(first.sent.length, 4);
+  sendMicrophone(app, 1800, 3);
+  sendMicrophone(app, 0, 7);
+  assert.equal(first.sent.at(-1), 'finish');
+  first.event({type: 'partial', text: 'Buenos'});
+  assert.equal(app.element('talk-source').textContent, 'Buenos');
+  first.event({type: 'processing'});
+  first.event({type: 'transcript', text: 'Buenos días.', source: 'es'});
+  first.event({type: 'translation', text: 'Good morning.'});
+  first.event(new ArrayBuffer(100));
+  first.event({type: 'done'});
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(app.played.length, 1);
+  assert.equal(app.closed(), 0);
+  assert.equal(app.stopped(), 0);
+  assert.equal(app.element('talk-translation').textContent, 'Good morning.');
   await app.element('talk-replay').onclick();
   assert.equal(app.played.length, 2);
-  assert.equal(app.sockets.length, 1);
+  sendMicrophone(app, 1800, 2);
+  assert.equal(app.sockets.length, 2);
+  assert.equal(new URL(app.sockets[1].url).searchParams.get('reply_language'), 'es');
+  assert.equal(app.worklets.length, 1);
+  await app.element('talk-listen').onclick();
+  assert.equal(app.sockets[1].readyState, 3);
+  assert.equal(app.closed(), 1);
   assert.equal(app.timers.size, 0);
 });
 
-test('closing Talk terminates the turn and clears the captions', async () => {
+test('a chosen Kannada and Hindi pair is sent without a speaker selection', async () => {
   const app = await talkHarness({enabled: true});
   app.element('talk-open').onclick();
-  await app.element('talk-mine').onclick();
-  app.sockets[0].event({type: 'ready', seconds: 15});
-  app.sockets[0].event({type: 'partial', text: 'Hello'});
+  app.element('talk-my-language').value = 'kn';
+  app.element('talk-language').value = 'hi';
+  app.element('talk-my-language').onchange();
+  await app.element('talk-listen').onclick();
+  sendMicrophone(app, 1600, 2);
+  const endpoint = new URL(app.sockets[0].url);
+  assert.equal(endpoint.searchParams.get('my_language'), 'kn');
+  assert.equal(endpoint.searchParams.get('other_language'), 'hi');
+  assert.equal(endpoint.searchParams.has('source'), false);
   app.element('talk-close').onclick();
-  assert.equal(app.element('talk-source').textContent, '');
   assert.equal(app.sockets[0].readyState, 3);
   assert.equal(app.closed(), 1);
   assert.ok(app.stopped() > 0);
   assert.equal(app.timers.size, 0);
+  assert.equal(app.element('talk-source').textContent, '');
 });

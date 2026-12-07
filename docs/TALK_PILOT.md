@@ -1,18 +1,19 @@
 # Two-way Talk pilot
 
 Live Talk is in the reading toolbar immediately after the photo question mic.
-Choose Spanish from Spain, European Portuguese, Moroccan Arabic (Darija),
-French, Kannada, or Hindi. Tap the button for the person speaking, then tap again to
-translate. The turn also ends after 15 seconds. The app shows what it heard
-while the person speaks. It then shows and plays the translation. Replay
-uses the audio already received from the server.
+Choose your language and tap Start listening. In Detect automatically mode,
+the app identifies the other language when the other person speaks. Your
+reply is translated into the last detected other language. If you want to
+speak first, choose the other language before starting. The same listening
+control works in both directions. The app translates after a pause and then
+listens for the next phrase. Replay uses the audio already received.
 
-Each turn opens one authenticated, same-origin WebSocket through VillageLens.
-The server relays bounded audio to ElevenLabs Scribe v3 Live, sends the
-committed transcript to the existing OpenAI text translator, and sends the
-translated text to ElevenLabs speech synthesis. The app closes the microphone
-and WebSocket when the turn ends, the dialog closes, or the page is hidden.
-Photo questions continue through the existing image and microphone path.
+The browser detects a speech burst on the device, then opens one authenticated
+WebSocket for that utterance. The server uses the detected language to route
+the translation and returns captions and speech. The browser pauses capture
+while playing the translation. It closes the microphone after one minute or
+six utterances, when Stop listening is tapped, when the dialog closes, or when
+the page is hidden. Photo questions use the existing image microphone.
 
 ## Pilot configuration
 
@@ -20,7 +21,7 @@ Talk is disabled by default. The pilot uses the existing VillageLens access
 gate and requires a signed A3 or A6 enrollment link. A signed Live Talk link
 opens the conversation in the browser that opens the link. Reader-only
 sessions can paste their signed link into the dialog to activate Talk in
-place. Talk uses English as one side of the conversation in either reader
+place. Talk’s language choices are separate from the photo reader’s output
 language. Set the following on the server.
 
 | Setting | Value |
@@ -34,7 +35,7 @@ language. Set the following on the server.
 The owner assigned A6 to Akul and A7 to Rupa. Rupa has reader access on A7.
 Talk requires a configured voice for the tester.
 
-Incoming speech translated into English uses a neutral provider voice. Talk
+Incoming translations use a neutral provider voice. Talk
 selects the outgoing voice from the signed enrollment cookie. Voice IDs and
 the API key stay on the server. For local runs, pass the same settings in the
 process environment from private configuration outside the checkout.

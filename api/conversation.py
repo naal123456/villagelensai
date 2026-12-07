@@ -25,6 +25,10 @@ LANGUAGES = {
     "kn": ("Kannada in Kannada script", "kn"),
     "hi": ("Hindi in Devanagari script", "hi"),
 }
+DETECTED_LANGUAGE_CODES = {
+    "eng": "en", "spa": "es", "por": "pt", "ar": "ary", "ara": "ary",
+    "fra": "fr", "fre": "fr", "kan": "kn", "hin": "hi",
+}
 MAX_TURN_SECONDS = 15
 MAX_PCM_BYTES = MAX_TURN_SECONDS * 16000 * 2
 MAX_FRAME_BYTES = 8192
@@ -76,7 +80,8 @@ def _source_event(raw: str | bytes) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise TurnError("TRANSCRIPTION_UNAVAILABLE")
     kind = value.get("message_type", "")
-    if kind not in {"session_started", "partial_transcript", "committed_transcript", "warning"}:
+    if kind not in {"session_started", "partial_transcript", "committed_transcript",
+                    "committed_transcript_with_timestamps", "warning"}:
         raise TurnError("TRANSCRIPTION_UNAVAILABLE")
     return value
 
@@ -90,13 +95,19 @@ def _audio_frame(upstream: Any, frame: bytes, *, final: bool = False) -> None:
     }))
 
 
-def _transcribe(socket: Any, locale: str) -> str:
-    query = urlencode({
+def _transcribe(socket: Any, locale: str, other_locale: str = "") -> tuple[str, str]:
+    settings = {
         "model_id": "scribe_v3_live",
         "audio_format": "pcm_16000",
-        "language_code": LANGUAGES[locale][1],
         "commit_strategy": "manual",
-    })
+    }
+    if other_locale != "auto":
+        settings["language_code"] = LANGUAGES[locale][1]
+    if other_locale:
+        settings["include_language_detection"] = "true"
+        if other_locale != "auto":
+            settings["secondary_languages"] = LANGUAGES[other_locale][1]
+    query = urlencode(settings)
     headers = {"xi-api-key": os.environ["ELEVENLABS_API_KEY"].strip()}
     with connect(
         f"wss://api.elevenlabs.io/v1/speech-to-text/realtime?{query}",
@@ -133,10 +144,22 @@ def _transcribe(socket: Any, locale: str) -> str:
         commit_deadline = time.monotonic() + 7
         while (remaining := commit_deadline - time.monotonic()) > 0:
             event = _source_event(upstream.recv(timeout=remaining))
-            if event.get("message_type") == "committed_transcript":
-                if text := str(event.get("text") or "").strip():
-                    return text[:MAX_TEXT_CHARACTERS]
-                raise TurnError("NO_SPEECH")
+            kind = event.get("message_type")
+            if kind == "committed_transcript":
+                text = str(event.get("text") or "").strip()
+                if not text:
+                    raise TurnError("NO_SPEECH")
+                if not other_locale:
+                    return text[:MAX_TEXT_CHARACTERS], locale
+            elif kind == "committed_transcript_with_timestamps" and other_locale:
+                text = str(event.get("text") or "").strip()
+                if not text:
+                    raise TurnError("NO_SPEECH")
+                code = str(event.get("language_code") or "").lower().split("-")[0]
+                detected = DETECTED_LANGUAGE_CODES.get(code, code)
+                if detected not in LANGUAGES or (other_locale != "auto" and detected not in (locale, other_locale)):
+                    raise TurnError("LANGUAGE_UNDETECTED")
+                return text[:MAX_TEXT_CHARACTERS], detected
         raise TurnError("TRANSCRIPTION_UNAVAILABLE")
 
 
@@ -190,12 +213,20 @@ def _speech(text: str, target: str, voice_id: str) -> bytes:
 
 def serve_turn(
     socket: Any, source: str, target: str, *, profile_voice_id: str, model: str,
-    response_text: Callable[[dict[str, Any]], str],
+    response_text: Callable[[dict[str, Any]], str], my_language: str = "en",
+    other_language: str = "", reply_language: str = "",
 ) -> None:
     if not profile_voice_id:
         _message(socket, "error", code="TALK_UNAVAILABLE")
         return
-    if source not in LANGUAGES or target not in LANGUAGES or (source == "en") == (target == "en"):
+    if other_language:
+        valid = (not source and not target and my_language in LANGUAGES and other_language != my_language
+                 and (other_language == "auto" or other_language in LANGUAGES)
+                 and (not reply_language or (reply_language in LANGUAGES and reply_language != my_language)))
+    else:
+        valid = (source in LANGUAGES and target in LANGUAGES and source != target
+                 and my_language in (source, target))
+    if not valid:
         _message(socket, "error", code="INVALID_LANGUAGES")
         return
     if not _turn_lock.acquire(blocking=False):
@@ -203,13 +234,23 @@ def serve_turn(
         return
     phase = "TRANSCRIPTION_UNAVAILABLE"
     try:
-        transcript = _transcribe(socket, source)
-        _message(socket, "transcript", text=transcript)
+        if other_language:
+            transcript, source = _transcribe(socket, my_language, other_language)
+            _message(socket, "transcript", text=transcript, source=source)
+            if source == my_language:
+                target = reply_language if other_language == "auto" else other_language
+                if not target:
+                    raise TurnError("CHOOSE_OTHER_LANGUAGE")
+            else:
+                target = my_language
+        else:
+            transcript, source = _transcribe(socket, source)
+            _message(socket, "transcript", text=transcript)
         phase = "TRANSLATION_UNAVAILABLE"
         translation = _translate(transcript, source, target, model=model, response_text=response_text)
         _message(socket, "translation", text=translation)
         phase = "SPEECH_UNAVAILABLE"
-        voice_id = profile_voice_id if source == "en" else DEFAULT_VOICE_ID
+        voice_id = profile_voice_id if source == my_language else DEFAULT_VOICE_ID
         socket.send(_speech(translation, target, voice_id))
         _message(socket, "done")
     except ConnectionClosed:

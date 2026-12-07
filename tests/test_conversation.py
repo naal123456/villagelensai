@@ -7,7 +7,7 @@ from collections import deque
 from unittest.mock import MagicMock, patch
 
 from api.app import TALK_PROFILE_COOKIE_NAME, _tester_link_token, app
-from api.conversation import DEFAULT_VOICE_ID, _speech, same_origin, serve_turn
+from api.conversation import DEFAULT_VOICE_ID, _speech, _transcribe, same_origin, serve_turn
 
 
 NN_VOICE = "test-voice-nn"
@@ -137,7 +137,7 @@ class ConversationTests(unittest.TestCase):
     ) -> None:
         from api.conversation import TurnError
 
-        transcribe.return_value = "Where is the train station?"
+        transcribe.return_value = ("Where is the train station?", "en")
         post.return_value.status_code = 200
         speech.side_effect = TurnError("SPEECH_UNAVAILABLE")
         browser = BrowserTurn([])
@@ -160,6 +160,50 @@ class ConversationTests(unittest.TestCase):
             serve_turn(browser, *languages, profile_voice_id=voice, model="text-model", response_text=lambda _: "")
             self.assertEqual(browser.messages, [{"type": "error", "code": code}])
         transcribe.assert_not_called()
+
+    @patch("api.conversation.connect")
+    def test_automatic_turn_uses_the_committed_detected_language(self, connect: MagicMock) -> None:
+        browser = BrowserTurn([b"\x01\x02" * 400, "finish"])
+        upstream = connect.return_value.__enter__.return_value
+        upstream.recv.side_effect = [
+            provider_message("session_started"), TimeoutError(),
+            provider_message("committed_transcript", text="ನಿಲ್ದಾಣ ಎಲ್ಲಿದೆ?"),
+            provider_message("committed_transcript_with_timestamps", text="ನಿಲ್ದಾಣ ಎಲ್ಲಿದೆ?", language_code="kan"),
+        ]
+        with patch.dict("os.environ", {"ELEVENLABS_API_KEY": "mock-speech"}):
+            self.assertEqual(_transcribe(browser, "en", "auto"), ("ನಿಲ್ದಾಣ ಎಲ್ಲಿದೆ?", "kn"))
+        self.assertIn("include_language_detection=true", connect.call_args.args[0])
+        self.assertNotIn("language_code=", connect.call_args.args[0])
+
+    @patch("api.conversation._transcribe")
+    @patch("api.conversation._translate", return_value="test translation")
+    @patch("api.conversation._speech", return_value=b"ID3")
+    def test_automatic_turn_routes_each_detected_language_and_keeps_voice_roles(
+        self, speech: MagicMock, translate: MagicMock, transcribe: MagicMock,
+    ) -> None:
+        for mine, other, reply, spoken, target, voice in (
+            ("en", "auto", "", "es", "en", DEFAULT_VOICE_ID),
+            ("en", "auto", "es", "en", "es", NN_VOICE),
+            ("kn", "hi", "", "hi", "kn", DEFAULT_VOICE_ID),
+            ("hi", "es", "", "hi", "es", NN_VOICE),
+        ):
+            with self.subTest(mine=mine, other=other, spoken=spoken):
+                browser = BrowserTurn([])
+                transcribe.return_value = ("test transcript", spoken)
+                serve_turn(browser, "", "", profile_voice_id=NN_VOICE, model="text-model",
+                           response_text=lambda _: "", my_language=mine, other_language=other, reply_language=reply)
+                transcribe.assert_called_with(browser, mine, other)
+                self.assertEqual(translate.call_args.args, ("test transcript", spoken, target))
+                speech.assert_called_with("test translation", target, voice)
+                self.assertEqual(browser.messages[0]["source"], spoken)
+                self.assertEqual(browser.messages[-1], {"type": "done"})
+        browser = BrowserTurn([])
+        translate.reset_mock()
+        transcribe.return_value = ("test transcript", "en")
+        serve_turn(browser, "", "", profile_voice_id=NN_VOICE, model="text-model", response_text=lambda _: "",
+                   other_language="auto")
+        translate.assert_not_called()
+        self.assertEqual(browser.messages[-1], {"type": "error", "code": "CHOOSE_OTHER_LANGUAGE"})
 
     @patch("api.conversation.requests.post")
     def test_kannada_and_hindi_output_select_compatible_speech_models(self, post: MagicMock) -> None:
