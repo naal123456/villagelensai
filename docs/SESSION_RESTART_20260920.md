@@ -65,6 +65,8 @@ VillageLensAI has become a practical multilingual reading and learning tool:
 - The `2026-12-06.2` follow-up clears prior-answer and translation state,
   localizes Home Screen guidance, and keeps the explanation visible when
   playback fails. See `docs/READER_FOLLOWUP_20261206.md`.
+- Version `2026-12-06.3` improves Safari audio activation and uses saved
+  meanings for identified Tifinagh rows. See `docs/SAFARI_TIFINAGH_20261206.md`.
 - Imported WhatsApp screenshots and saved document photographs use the same
   retained OCR, inference, language, audio, gallery, and question pipeline as
   camera captures.
@@ -77,19 +79,19 @@ school learning are valuable extensions, not replacements for that mission.
 
 - Repository: `https://github.com/naal123456/villagelensai`
 - Branch: `main`
-- Current source commit: `3f4132c`
-- Application version: `2026-12-06.2`
+- Current source commit: `5572c70`
+- Application version: `2026-12-06.3`
 - Cloud project/service/region: `villagelensai` / `vlens-a` / `us-central1`
-- Live revision: `vlens-a-00090-q9x`, 100 percent traffic
-- Image: `gcr.io/villagelensai/vlens-pi-c-test:3f4132c`
+- Live revision: `vlens-a-00091-s7q`, 100 percent traffic
+- Image: `gcr.io/villagelensai/vlens-pi-c-test:5572c70`
 - Container digest:
-  `sha256:fc4d891badf1bdd7d6ff07a221dabf83deac92e474c92db5bea270a3325634c8`
-- Cloud Build: `9ddd083c-1c57-4913-ade1-50742bc14b04`
+  `sha256:6e06cb53075a01835fa35306fe35aa107fd7da8c1caa2b04a4ea238c4fc07f7b`
+- Cloud Build: `83adb3cb-d326-4b90-be5f-5bc4b75940b9`
 - Public health rechecked 2026-12-06: HTTP 200, access gate enabled, no missing
-  OCR models, version `2026-12-06.2`, and stage 4 manual
-- Last full local validation: 130 Python tests, seven JavaScript tests, and
+  OCR models, version `2026-12-06.3`, and stage 4 manual
+- Last full local validation: 130 Python tests, ten JavaScript tests, and
   compilation and formatting checks
-- Rollback: route traffic to `vlens-a-00089-sw7` (`2026-12-06.1`)
+- Rollback: route traffic to `vlens-a-00090-q9x` (`2026-12-06.2`)
 
 Physical iPhone Safari testing of the public camera and Kannada-audio paths
 remains pending for this version.
