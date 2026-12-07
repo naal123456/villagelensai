@@ -17,7 +17,7 @@ Photo questions continue through the existing image and microphone path.
 ## Pilot configuration
 
 Talk is disabled by default. The pilot uses the existing VillageLens access
-gate and requires a signed A3 or A6 enrollment link. To enable Talk on an
+gate and requires a signed A3 or A7 enrollment link. To enable Talk on an
 already installed phone, open its assigned passwordless link again, then
 open the reader in English mode. A regular reader access cookie remains
 valid for photos. Set the following on the server.
@@ -28,7 +28,7 @@ valid for photos. Set the following on the server.
 | `ELEVENLABS_API_KEY` | `villagelens-talk-elevenlabs:1` |
 | `OPENAI_API_KEY` | Existing `villagelens-openai-api-key:1` reference |
 | `NN_VOICE` | `villagelens-talk-nn-voice:1`, A3 outgoing voice “NN (Cloned)” |
-| `AKUL_VOICE` | `villagelens-talk-akul-voice:1`, A6 outgoing voice “Akul (Cloned Nov 2025)” |
+| `AKUL_VOICE` | `villagelens-talk-akul-voice:1`, A7 outgoing voice “Akul (Cloned Nov 2025)” |
 
 Incoming speech translated into English uses a neutral provider voice. Talk
 selects the outgoing voice from the signed enrollment cookie. Voice IDs and
@@ -44,7 +44,7 @@ Verify recognition and pronunciation with a native speaker.
 Keep the existing Cloud Run instance limits. The server admits one Talk turn
 at a time per instance.
 
-## Rollout and validation
+## Initial rollout on December 7, 2026
 
 - Version `2026-12-06.4`, source `ba3ecc8`, Cloud Build
   `7a8c2fcd-6f98-4431-bfdd-3cc011a8e289`.
