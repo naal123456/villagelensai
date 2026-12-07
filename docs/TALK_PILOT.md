@@ -2,7 +2,7 @@
 
 Live Talk is in the reading toolbar immediately after the photo question mic.
 Choose Spanish from Spain, European Portuguese, Moroccan Arabic (Darija),
-or French. Tap the button for the person speaking, then tap again to
+French, Kannada, or Hindi. Tap the button for the person speaking, then tap again to
 translate. The turn also ends after 15 seconds. The app shows what it heard
 while the person speaks. It then shows and plays the translation. Replay
 uses the audio already received from the server.

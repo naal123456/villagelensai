@@ -22,6 +22,8 @@ LANGUAGES = {
     "pt": ("European Portuguese as spoken in Portugal", "pt"),
     "ary": ("Moroccan Arabic (Darija) in Arabic script", "ar"),
     "fr": ("French", "fr"),
+    "kn": ("Kannada in Kannada script", "kn"),
+    "hi": ("Hindi in Devanagari script", "hi"),
 }
 MAX_TURN_SECONDS = 15
 MAX_PCM_BYTES = MAX_TURN_SECONDS * 16000 * 2
@@ -167,11 +169,12 @@ def _speech(text: str, target: str, voice_id: str) -> bytes:
     if not VOICE_ID_PATTERN.fullmatch(voice_id):
         raise TurnError("SPEECH_UNAVAILABLE")
     audio = bytearray()
+    model_id = "eleven_v3" if target == "kn" else "eleven_flash_v2_5"
     with requests.post(
         f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}/stream",
         headers={"xi-api-key": os.environ["ELEVENLABS_API_KEY"].strip()},
         params={"output_format": "mp3_22050_32"},
-        json={"text": text, "model_id": "eleven_flash_v2_5", "language_code": LANGUAGES[target][1]},
+        json={"text": text, "model_id": model_id, "language_code": LANGUAGES[target][1]},
         timeout=(5, 15), stream=True,
     ) as response:
         if response.status_code != 200 or not response.headers.get("Content-Type", "").startswith("audio/mpeg"):

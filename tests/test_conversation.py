@@ -7,7 +7,7 @@ from collections import deque
 from unittest.mock import MagicMock, patch
 
 from api.app import TALK_PROFILE_COOKIE_NAME, _tester_link_token, app
-from api.conversation import DEFAULT_VOICE_ID, same_origin, serve_turn
+from api.conversation import DEFAULT_VOICE_ID, _speech, same_origin, serve_turn
 
 
 NN_VOICE = "test-voice-nn"
@@ -160,3 +160,20 @@ class ConversationTests(unittest.TestCase):
             serve_turn(browser, *languages, profile_voice_id=voice, model="text-model", response_text=lambda _: "")
             self.assertEqual(browser.messages, [{"type": "error", "code": code}])
         transcribe.assert_not_called()
+
+    @patch("api.conversation.requests.post")
+    def test_kannada_and_hindi_output_select_compatible_speech_models(self, post: MagicMock) -> None:
+        response = post.return_value.__enter__.return_value
+        response.status_code = 200
+        response.headers = {"Content-Type": "audio/mpeg"}
+        response.iter_content.return_value = [b"ID3"]
+        with patch.dict("os.environ", {"ELEVENLABS_API_KEY": "mock-speech"}):
+            for text, target, model_id in (
+                ("ನಮಸ್ಕಾರ", "kn", "eleven_v3"),
+                ("नमस्ते", "hi", "eleven_flash_v2_5"),
+            ):
+                with self.subTest(target=target):
+                    self.assertEqual(_speech(text, target, NN_VOICE), b"ID3")
+                    self.assertEqual(post.call_args.kwargs["json"], {
+                        "text": text, "model_id": model_id, "language_code": target,
+                    })
