@@ -190,7 +190,7 @@
         <span class="bar" id="quality-1"></span><span class="bar" id="quality-2"></span>
         <span class="bar" id="quality-3"></span><button class="bar" id="quality-4" aria-label="Request strongest reading" data-tip="Request strongest reading"></button>
         <span id="quality-timer">—</span>
-        <span id="app-version" aria-label="Tester and app version">v2026-12-06.2</span>
+        <span id="app-version" aria-label="Tester and app version">v2026-12-06.3</span>
       </div>
       <p id="mic-status" role="status" aria-live="assertive" hidden></p>
       <label id="photo-language-label" hidden>New photo language
@@ -944,25 +944,33 @@
       if (source) { try { source.stop(); } catch (_) {} }
       audioContext=null; activeAudioSource=null; activeAudioResolve=null;
       speechAudioCache.clear();
-      if (stale&&stale.state!=='closed') { try { stale.close(); } catch (_) {} }
+      if (stale&&stale.state!=='closed') { try { stale.close().catch(()=>{}); } catch (_) {} }
+    }
+    function setAudioSessionType(type) {
+      try { if (navigator.audioSession) navigator.audioSession.type=type; } catch (_) {}
     }
     async function ensureAudioContext() {
       const AudioContextClass=window.AudioContext||window.webkitAudioContext;
       if (!AudioContextClass) return null;
       if (audioContext&&audioContext.state==='closed') discardAudioContext();
       if (!audioContext) audioContext=new AudioContextClass();
-      if (audioContext.state!=='running') {
-        try { await audioContext.resume(); } catch (_) { discardAudioContext(); }
-        if (audioContext&&audioContext.state!=='running') discardAudioContext();
+      const context=audioContext;
+      if (context.state!=='running') {
+        let timeout;
+        try {
+          await Promise.race([context.resume(),new Promise(resolve=>{ timeout=setTimeout(resolve,2000); })]);
+        } catch (_) {
+          if (audioContext===context) discardAudioContext();
+          return null;
+        } finally { clearTimeout(timeout); }
       }
-      if (!audioContext) {
-        try { audioContext=new AudioContextClass(); await audioContext.resume(); }
-        catch (_) { discardAudioContext(); return null; }
-      }
-      return audioContext.state==='running'?audioContext:null;
+      return audioContext===context&&context.state==='running'?context:null;
     }
     async function unlockAudioPlayback() {
       try {
+        if (activeControl!=='ask') setAudioSessionType('playback');
+        if (audioContext?.state==='running') return;
+        if (audioContext?.state==='interrupted') discardAudioContext();
         const context=await ensureAudioContext(); if (!context) return;
         const source=context.createBufferSource(); source.buffer=context.createBuffer(1,1,22050);
         source.connect(context.destination); source.start();
@@ -973,7 +981,7 @@
     }
     async function playServerSpeech(text,language,generation) {
       try {
-        const context=await ensureAudioContext();
+        let context=await ensureAudioContext();
         if (!context||generation!==speechGeneration) return false;
         const cacheKey=`${language}:${text}`; let buffer=speechAudioCache.get(cacheKey);
         if (!buffer) {
@@ -987,7 +995,8 @@
           buffer=await context.decodeAudioData(await response.arrayBuffer());
           speechAudioCache.set(cacheKey,buffer);
         }
-        if (generation!==speechGeneration) return false;
+        if (context!==audioContext||context.state!=='running') context=await ensureAudioContext();
+        if (!context||generation!==speechGeneration) return false;
         return await new Promise(resolve=>{
           const source=context.createBufferSource(); activeAudioSource=source;
           source.buffer=buffer; source.connect(context.destination);
@@ -1009,6 +1018,7 @@
     async function speakRaw(text,sourceLanguage='') {
       stopSpeechOnly();
       if (!text) return false;
+      setAudioSessionType('playback');
       const generation=speechGeneration;
       const spoken=Object.hasOwn(travelLanguages,sourceLanguage)?String(text):normalizedSpeech(text);
       for (const prepared of speechChunks(spoken)) {
@@ -2536,6 +2546,7 @@
       if (!startAction('ask')) { askButton.textContent='🎤'; return; }
       askButton.textContent='…';
       restoreQuestionFocus(item);
+      setAudioSessionType('auto');
       const generation=playbackGeneration, began=Date.now(); let stream=null,recorder=null,phase='permission';
       try {
         status.textContent=englishMode?'Allow microphone access.':'ಮೈಕ್ ಅನುಮತಿ ನೀಡಿ.';
@@ -2675,7 +2686,7 @@
       const file=photoInput.files&&photoInput.files[0];
       if (file) { track('photo_picker_selected'); useCapture(file,{source:'photo-library-v1'}); }
     };
-    document.addEventListener('pointerdown',unlockAudioPlayback,{passive:true});
+    document.addEventListener('click',unlockAudioPlayback,{capture:true,passive:true});
     document.addEventListener('visibilitychange',async()=>{
       if (document.hidden) { stop(); closePiCamera(); return; }
       if (audioContext) discardAudioContext();

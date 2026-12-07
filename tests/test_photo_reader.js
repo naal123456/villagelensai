@@ -159,7 +159,7 @@ test('a microphone answer arriving after navigation cannot replace the new photo
     setTimeout, clearTimeout,
     speak: async text => spoken.push(text),
     startAction: () => true, finishAction() {}, startMicTimer() {}, showMic() {},
-    restoreQuestionFocus() {}, track() {}, testerHeaders: () => ({}),
+    restoreQuestionFocus() {}, track() {}, setAudioSessionType() {}, testerHeaders: () => ({}),
   });
   vm.runInContext(segment, reader);
   const question = reader.askImageQuestion();
@@ -174,6 +174,54 @@ test('a microphone answer arriving after navigation cannot replace the new photo
   assert.equal(status.textContent, 'Tap a word.');
   assert.deepEqual(spoken, []);
   assert.equal(item.conversation, undefined);
+});
+
+test('the reading tap selects media playback and replaces an interrupted audio context', async () => {
+  const begin = script.indexOf('function discardAudioContext(');
+  const segment = script.slice(begin, script.indexOf('function showKannadaVoiceError(', begin));
+  const activity = [];
+  class AudioContext {
+    state = 'suspended';
+    async resume() {
+      activity.push('resume');
+      this.state = 'running';
+    }
+    createBufferSource() {
+      return {connect() {}, start() { activity.push('start'); }};
+    }
+    createBuffer() { return {}; }
+  }
+  const audioSession = {type: 'auto'};
+  const reader = vm.createContext({
+    window: {AudioContext}, navigator: {audioSession}, activeControl: 'mode-word',
+    audioContext: {state: 'interrupted', close: async () => { activity.push('close'); }},
+    activeAudioSource: null, activeAudioResolve: null, speechAudioCache: new Map(),
+    setTimeout, clearTimeout,
+  });
+  vm.runInContext(segment, reader);
+  await reader.unlockAudioPlayback();
+  assert.equal(audioSession.type, 'playback');
+  assert.deepEqual(activity, ['close', 'resume', 'start']);
+  assert.equal(reader.audioContext.state, 'running');
+
+  reader.activeControl = 'ask';
+  audioSession.type = 'auto';
+  await reader.unlockAudioPlayback();
+  assert.equal(audioSession.type, 'auto');
+  assert.deepEqual(activity, ['close', 'resume', 'start']);
+});
+
+test('an audio context awaiting activation cannot keep the reader waiting indefinitely', async () => {
+  const begin = script.indexOf('function discardAudioContext(');
+  const segment = script.slice(begin, script.indexOf('function showKannadaVoiceError(', begin));
+  const context = {state: 'suspended', resume: () => new Promise(() => {})};
+  const reader = vm.createContext({
+    window: {AudioContext: class {}}, audioContext: context,
+    setTimeout: callback => queueMicrotask(callback), clearTimeout() {},
+  });
+  vm.runInContext(segment, reader);
+  assert.equal(await reader.ensureAudioContext(), null);
+  assert.equal(reader.audioContext, context);
 });
 
 test('the saved image explanation stays visible when speech fails', async () => {
