@@ -67,7 +67,29 @@ at a time per instance.
   pronunciation, physical iPhone microphone and playback, and public camera
   capture still need field verification.
 
+## A7 assignment correction
+
+- Version `2026-12-07.1` assigns Akul’s Talk voice to A7, in line with
+  `docs/TESTER_ROSTER_A5_A7_DEPLOYMENT_20260908.md`. A1 and A6 are outside
+  the Talk pilot. The earlier pilot used A6 for Akul’s voice.
+- Source `f975bbf`, Cloud Build `1ecaf5e5-3163-47f7-bedc-108961e5ee44`,
+  image `gcr.io/villagelensai/vlens-pi-c-test:f975bbf`, digest
+  `sha256:cd744841ee224620027f416e72e03c27560ce3ad6f2178aa8e29a4775fca8427`.
+- Tagged staging candidate `vlens-pi-c-test-00035-xop` preserved the default
+  staging revision `vlens-pi-c-test-00030-meb`. The temporary tag was removed.
+  Production revision `vlens-a-00093-js4` receives 100 percent of traffic and
+  retained the existing secret references, service account, scaling,
+  concurrency, and timeout.
+- Local checks passed 136 Python tests, 14 JavaScript tests, syntax and
+  compilation checks, and `git diff --check`. Both staging and the public URL
+  confirmed A3 eligibility, denied Talk to A1 and A6, and returned Portuguese
+  audio for a synthetic A7 turn. The public Kannada reader endpoint returned
+  MP3 audio. Physical iPhone checks remain pending.
+
 ## Rollback
+
+Restore the reader-only revision to keep the earlier A6 assignment out of
+service during rollback.
 
 ```sh
 gcloud run services update-traffic vlens-a \

@@ -67,9 +67,10 @@ VillageLensAI has become a practical multilingual reading and learning tool:
   playback fails. See `docs/READER_FOLLOWUP_20261206.md`.
 - Version `2026-12-06.3` improves Safari audio activation and uses saved
   meanings for identified Tifinagh rows. See `docs/SAFARI_TIFINAGH_20261206.md`.
-- Version `2026-12-06.4` adds Talk for signed A3 and A6 enrollments in the
-  English reader. Talk uses the configured participant voice for outgoing
-  translations. See `docs/TALK_PILOT.md`.
+- Talk uses the configured participant voice for outgoing translations in
+  the English reader. Version `2026-12-07.1` assigns the Talk pilot to signed
+  A3 and A7 enrollments, in line with Akul’s A7 roster entry. See
+  `docs/TALK_PILOT.md`.
 - Imported WhatsApp screenshots and saved document photographs use the same
   retained OCR, inference, language, audio, gallery, and question pipeline as
   camera captures.
@@ -82,16 +83,16 @@ school learning are valuable extensions, not replacements for that mission.
 
 - Repository: `https://github.com/naal123456/villagelensai`
 - Branch: `main`
-- Current source commit: `ba3ecc8`
-- Application version: `2026-12-06.4`
+- Current source commit: `f975bbf`
+- Application version: `2026-12-07.1`
 - Cloud project/service/region: `villagelensai` / `vlens-a` / `us-central1`
-- Live revision: `vlens-a-00092-7mr`, 100 percent traffic
-- Image: `gcr.io/villagelensai/vlens-pi-c-test:ba3ecc8`
+- Live revision: `vlens-a-00093-js4`, 100 percent traffic
+- Image: `gcr.io/villagelensai/vlens-pi-c-test:f975bbf`
 - Container digest:
-  `sha256:e12047395876b38a9b1d511d5a34100ba1d981510a9c834156f1224df08eeef4`
-- Cloud Build: `7a8c2fcd-6f98-4431-bfdd-3cc011a8e289`
+  `sha256:cd744841ee224620027f416e72e03c27560ce3ad6f2178aa8e29a4775fca8427`
+- Cloud Build: `1ecaf5e5-3163-47f7-bedc-108961e5ee44`
 - Public health rechecked 2026-12-07: HTTP 200, access gate enabled, no missing
-  OCR models, version `2026-12-06.4`, and stage 4 manual
+  OCR models, version `2026-12-07.1`, and stage 4 manual
 - Last full local validation: 136 Python tests, 14 JavaScript tests, and
   compilation and formatting checks
 - Rollback: route traffic to `vlens-a-00091-s7q` (`2026-12-06.3`)
