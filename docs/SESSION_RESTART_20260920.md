@@ -68,9 +68,9 @@ VillageLensAI has become a practical multilingual reading and learning tool:
 - Version `2026-12-06.3` improves Safari audio activation and uses saved
   meanings for identified Tifinagh rows. See `docs/SAFARI_TIFINAGH_20261206.md`.
 - Talk uses the configured participant voice for outgoing translations in
-  the English reader. Version `2026-12-07.1` assigns the Talk pilot to signed
-  A3 and A7 enrollments, in line with Akul’s A7 roster entry. See
-  `docs/TALK_PILOT.md`.
+  the English reader. Version `2026-12-07.2` assigns the Talk pilot to signed
+  A3 and A6 enrollments and records the owner’s roster with Akul on A6 and
+  Rupa on A7. See `docs/TALK_PILOT.md`.
 - Imported WhatsApp screenshots and saved document photographs use the same
   retained OCR, inference, language, audio, gallery, and question pipeline as
   camera captures.
@@ -83,16 +83,16 @@ school learning are valuable extensions, not replacements for that mission.
 
 - Repository: `https://github.com/naal123456/villagelensai`
 - Branch: `main`
-- Current source commit: `f975bbf`
-- Application version: `2026-12-07.1`
+- Current source commit: `4a80172`
+- Application version: `2026-12-07.2`
 - Cloud project/service/region: `villagelensai` / `vlens-a` / `us-central1`
-- Live revision: `vlens-a-00093-js4`, 100 percent traffic
-- Image: `gcr.io/villagelensai/vlens-pi-c-test:f975bbf`
+- Live revision: `vlens-a-00094-tbq`, 100 percent traffic
+- Image: `gcr.io/villagelensai/vlens-pi-c-test:4a80172`
 - Container digest:
-  `sha256:cd744841ee224620027f416e72e03c27560ce3ad6f2178aa8e29a4775fca8427`
-- Cloud Build: `1ecaf5e5-3163-47f7-bedc-108961e5ee44`
+  `sha256:cdd39adbf4bd755835bf152d4978e4662a8f43effe98ccdaeec8f201695160c8`
+- Cloud Build: `4cd8b9dc-418f-4d35-a12d-108a0c637f71`
 - Public health rechecked 2026-12-07: HTTP 200, access gate enabled, no missing
-  OCR models, version `2026-12-07.1`, and stage 4 manual
+  OCR models, version `2026-12-07.2`, and stage 4 manual
 - Last full local validation: 136 Python tests, 14 JavaScript tests, and
   compilation and formatting checks
 - Rollback: route traffic to `vlens-a-00091-s7q` (`2026-12-06.3`)
@@ -131,8 +131,8 @@ without rerunning image analysis when compatible visual evidence exists.
 - A3: owner/reviewer
 - A4: Selvan
 - A5: Kiran
-- A6: Rupa
-- A7: Akul
+- A6: Akul
+- A7: Rupa
 - A8–A10: reserved/unassigned unless the owner explicitly changes them
 
 A3 can review captures across cohorts. Other users see their own captures. Do

@@ -89,6 +89,25 @@ at a time per instance.
   audio for a synthetic A7 turn. The public Kannada reader endpoint returned
   MP3 audio. Physical iPhone checks remain pending.
 
+## Owner-assigned roster
+
+- Version `2026-12-07.2` assigns A6 to Akul and A7 to Rupa. A3 and A6
+  are the Talk pilot participants. The gallery check found one saved A6
+  capture and an empty A7 gallery before the assignment.
+- Source `4a80172`, Cloud Build `4cd8b9dc-418f-4d35-a12d-108a0c637f71`,
+  image `gcr.io/villagelensai/vlens-pi-c-test:4a80172`, digest
+  `sha256:cdd39adbf4bd755835bf152d4978e4662a8f43effe98ccdaeec8f201695160c8`.
+- Staging candidate `vlens-pi-c-test-00037-yev` passed the signed enrollment
+  and voice checks. The temporary tag was removed. Production revision
+  `vlens-a-00094-tbq` receives 100 percent of traffic with the existing
+  runtime account, secret references, scaling, concurrency, and timeout.
+- Local checks passed 136 Python tests, 14 JavaScript tests, syntax and
+  compilation checks, and `git diff --check`.
+- The public URL served A7’s reader, denied Talk to A7 and A1, identified
+  A6 as Akul in the reviewer gallery, and returned Portuguese MP3 for a
+  synthetic A6 Talk turn. The Kannada reader endpoint also returned MP3.
+  Physical iPhone testing remains pending.
+
 ## Rollback
 
 Restore the reader-only revision if Talk must be paused during rollback.
