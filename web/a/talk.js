@@ -10,20 +10,15 @@ function initializeTalk({testerId, openOnLoad, stop, stopSpeech, preparePlayback
   const translation = document.getElementById('talk-translation');
   const replay = document.getElementById('talk-replay');
   const turnControls = document.getElementById('talk-turn-controls');
-  const enrollmentForm = document.getElementById('talk-enrollment');
-  const enrollmentLink = document.getElementById('talk-enrollment-link');
-  const enrollmentSubmit = document.getElementById('talk-enrollment-submit');
   const supported = 'WebSocket' in window && 'AudioWorkletNode' in window &&
     (window.AudioContext || window.webkitAudioContext) && navigator.mediaDevices?.getUserMedia;
   const browserMessage = 'Use a browser that can access your microphone to start Live Talk.';
-  const enrollmentMessage = `Open your signed ${testerId.toUpperCase()} link in this browser, or paste it here.`;
   const page = new URL(location.href);
   const configEndpoint = `/api/talk/config?${new URLSearchParams({tester: testerId})}`;
 
   let session = null;
   let lastAudio = null;
-  let enrolled = false;
-  let enrollmentRequired = false;
+  let enabled = false;
   const maxSessionMs = 60000;
   const maxTurns = 6;
   // The microphone worklet sends 100 ms PCM frames.
@@ -178,7 +173,7 @@ function initializeTalk({testerId, openOnLoad, stop, stopSpeech, preparePlayback
     const endpoint = new URL('/api/talk/turn', location.href);
     endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     endpoint.search = new URLSearchParams({
-      my_language: active.mine, other_language: active.other, reply_language: active.replyLanguage,
+      tester: testerId, my_language: active.mine, other_language: active.other, reply_language: active.replyLanguage,
     }).toString();
     const socket = new WebSocket(endpoint);
     const turn = {socket, frames: active.preRoll, count: active.preRoll.length, quiet: 0};
@@ -231,7 +226,7 @@ function initializeTalk({testerId, openOnLoad, stop, stopSpeech, preparePlayback
   }
 
   async function startListening() {
-    if (!enrolled || !supported) return;
+    if (!enabled || !supported) return;
     if (session) {
       stopListening(session);
       return;
@@ -260,7 +255,7 @@ function initializeTalk({testerId, openOnLoad, stop, stopSpeech, preparePlayback
       active.stream = stream;
       await resume;
       if (session !== active) return;
-      await active.context.audioWorklet.addModule('/a/talk-microphone.js?v=2026-12-07.5');
+      await active.context.audioWorklet.addModule('/a/talk-microphone.js?v=2026-12-07.6');
       if (session !== active) return;
       active.input = active.context.createMediaStreamSource(active.stream);
       active.microphone = new AudioWorkletNode(active.context, 'talk-microphone');
@@ -273,59 +268,17 @@ function initializeTalk({testerId, openOnLoad, stop, stopSpeech, preparePlayback
     }
   }
 
-  function showAvailability() {
-    turnControls.hidden = !enrolled || !supported;
-    enrollmentForm.hidden = !enrollmentRequired;
-    status.textContent = enrollmentRequired ? enrollmentMessage : supported ? '' : browserMessage;
-    if (enrolled && supported) updateButtons();
-  }
-
   function openTalk() {
     stop();
     if (typeof panel.showModal !== 'function') {
-      window.alert(enrollmentRequired ? enrollmentMessage : browserMessage);
+      window.alert(browserMessage);
       return;
     }
     panel.showModal();
-    showAvailability();
+    turnControls.hidden = !supported;
+    status.textContent = supported ? '' : browserMessage;
+    if (supported) updateButtons();
   }
-
-  async function readConfig() {
-    const response = await fetch(configEndpoint, {cache: 'no-store'});
-    return response.ok ? response.json() : null;
-  }
-
-  enrollmentForm.onsubmit = async event => {
-    event.preventDefault();
-    if (!enrollmentRequired || enrollmentSubmit.disabled) return;
-    let token = '';
-    try {
-      const link = new URL(enrollmentLink.value.trim());
-      if (link.origin === page.origin && link.pathname === '/access' && !link.username && !link.password) {
-        token = new URLSearchParams(link.hash.slice(1)).get('enroll') || '';
-      }
-    } catch (_) {}
-    if (!token.startsWith(`${testerId}.`)) {
-      status.textContent = `Paste the full signed ${testerId.toUpperCase()} VillageLens link.`;
-      return;
-    }
-    enrollmentSubmit.disabled = true;
-    status.textContent = 'Activating Live Talk…';
-    try {
-      const response = await fetch('/access/link', {
-        method: 'POST', body: new URLSearchParams({token}), cache: 'no-store',
-      });
-      if (!response.ok || !(await readConfig())?.enabled) throw new Error();
-      enrolled = true;
-      enrollmentRequired = false;
-      enrollmentLink.value = '';
-      if (panel.open) showAvailability();
-    } catch (_) {
-      if (panel.open) status.textContent = 'Could not activate Live Talk. Check your signed link and try again.';
-    } finally {
-      enrollmentSubmit.disabled = false;
-    }
-  };
 
   launcher.onclick = openTalk;
   myLanguage.onchange = updateButtons;
@@ -346,19 +299,17 @@ function initializeTalk({testerId, openOnLoad, stop, stopSpeech, preparePlayback
     translation.textContent = '';
     replay.hidden = true;
     status.textContent = '';
-    enrollmentLink.value = '';
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && session) stopListening(session, 'Conversation paused. Tap Start listening to continue.');
   });
   window.addEventListener('pagehide', () => { if (session) stopListening(session); });
-  readConfig().then(config => {
-    enrolled = config?.enabled === true;
-    enrollmentRequired = config?.enrollment_required === true;
-    if (!enrolled && !enrollmentRequired) return;
+  fetch(configEndpoint, {cache: 'no-store'}).then(response => response.ok ? response.json() : null).then(config => {
+    enabled = config?.enabled === true;
+    if (!enabled) return;
     launcher.hidden = false;
     launcher.parentElement.classList.add('has-live-talk');
-    if (openOnLoad && enrolled) openTalk();
+    if (openOnLoad) openTalk();
   }).catch(() => {});
   if (openOnLoad) {
     page.searchParams.delete('talk');

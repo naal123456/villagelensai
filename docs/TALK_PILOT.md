@@ -17,28 +17,21 @@ the page is hidden. Photo questions use the existing image microphone.
 
 ## Pilot configuration
 
-Talk is disabled by default. The pilot uses the existing VillageLens access
-gate and requires a signed A3 or A6 enrollment link. A signed Live Talk link
-opens the conversation in the browser that opens the link. Reader-only
-sessions can paste their signed link into the dialog to activate Talk in
-place. Talk’s language choices are separate from the photo reader’s output
-language. Set the following on the server.
+Talk is disabled by default. On the enabled service, A1 through A10 can
+open Live Talk after the ordinary VillageLens sign-in. Talk’s language
+choices are separate from the photo reader’s output language. Set the
+following on the server.
 
 | Setting | Value |
 | --- | --- |
 | `VILLAGELENS_TALK_ENABLED` | `1` |
 | `ELEVENLABS_API_KEY` | `villagelens-talk-elevenlabs:1` |
 | `OPENAI_API_KEY` | Existing `villagelens-openai-api-key:1` reference |
-| `NN_VOICE` | `villagelens-talk-nn-voice:1`, A3 outgoing voice “NN (Cloned)” |
-| `AKUL_VOICE` | `villagelens-talk-akul-voice:1`, A6 outgoing voice “Akul (Cloned Nov 2025)” |
 
-The owner assigned A6 to Akul and A7 to Rupa. Rupa has reader access on A7.
-Talk requires a configured voice for the tester.
-
-Incoming translations use a neutral provider voice. Talk
-selects the outgoing voice from the signed enrollment cookie. Voice IDs and
-the API key stay on the server. For local runs, pass the same settings in the
-process environment from private configuration outside the checkout.
+Both directions use the same neutral app voice to read translations. The
+microphone captures each person’s natural speech. For local runs, pass
+provider settings in the process environment from private configuration
+outside the checkout.
 
 VillageLens keeps captions and replay audio in page memory and clears them
 when Talk closes. Conversation turns do not enter the capture gallery. Check

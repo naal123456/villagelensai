@@ -6,18 +6,12 @@ import unittest
 from collections import deque
 from unittest.mock import MagicMock, patch
 
-from api.app import TALK_PROFILE_COOKIE_NAME, _tester_link_token, app
+from api.app import app
 from api.conversation import DEFAULT_VOICE_ID, _speech, _transcribe, same_origin, serve_turn
 
 
-NN_VOICE = "test-voice-nn"
-AKUL_VOICE = "test-voice-akul"
 PILOT_ENV = {"VILLAGELENS_TALK_ENABLED": "1", "ELEVENLABS_API_KEY": "mock-speech",
-             "OPENAI_API_KEY": "mock-translation", "NN_VOICE": NN_VOICE, "AKUL_VOICE": AKUL_VOICE}
-
-
-def enroll(client, tester_id: str) -> None:
-    client.post("/access/link", data={"token": _tester_link_token(tester_id)})
+             "OPENAI_API_KEY": "mock-translation"}
 
 
 def provider_message(kind: str, **fields: object) -> str:
@@ -37,31 +31,25 @@ class BrowserTurn:
 
 
 class ConversationTests(unittest.TestCase):
-    def test_feature_defaults_to_disabled_and_requires_an_enrolled_browser(self) -> None:
+    def test_feature_defaults_off_and_uses_normal_reader_access_for_all_ten_testers(self) -> None:
         with patch.dict(app.config, VILLAGELENS_ACCESS_CODE="test-code",
                         VILLAGELENS_SESSION_SECRET="test-signing-secret"):
             client = app.test_client()
-            self.assertEqual(client.get("/api/talk/config").status_code, 401)
+            self.assertEqual(client.get("/api/talk/config?tester=a3").status_code, 401)
             self.assertEqual(client.post("/access", data={"tester": "a3", "code": "test-code"}).status_code, 303)
             with patch.dict("os.environ", {"VILLAGELENS_TALK_ENABLED": "0"}):
                 self.assertEqual(client.get("/api/talk/config?tester=a3").get_json(), {"enabled": False})
             with patch.dict("os.environ", PILOT_ENV):
-                needs_enrollment = {"enabled": False, "enrollment_required": True}
-                self.assertEqual(client.get("/api/talk/config?tester=a3").get_json(), needs_enrollment)
-                for tester_id in ("a1", "a7"):
-                    enroll(client, tester_id)
-                    self.assertEqual(client.get(f"/api/talk/config?tester={tester_id}").get_json(), {"enabled": False})
-                    self.assertEqual(client.get("/api/talk/config?tester=a6").get_json(), needs_enrollment)
-                enroll(client, "a3")
+                for number in range(1, 11):
+                    tester_id = f"a{number}"
+                    with self.subTest(tester=tester_id):
+                        client = app.test_client()
+                        response = client.post("/access", data={"tester": tester_id, "code": "test-code"})
+                        self.assertEqual(response.status_code, 303)
+                        self.assertNotIn("villagelens_talk_profile", "".join(response.headers.getlist("Set-Cookie")))
+                        self.assertEqual(client.get(f"/api/talk/config?tester={tester_id}").get_json(), {"enabled": True})
+                self.assertEqual(client.get("/api/talk/config?tester=a11").get_json(), {"enabled": False})
                 self.assertEqual(client.get("/api/talk/config").get_json(), {"enabled": True})
-                self.assertEqual(client.get("/api/talk/config?tester=a3").get_json(), {"enabled": True})
-                self.assertEqual(client.get("/api/talk/config?tester=a6").get_json(), needs_enrollment)
-                cookie = client.get_cookie(TALK_PROFILE_COOKIE_NAME, path="/api/talk/")
-                client.set_cookie(TALK_PROFILE_COOKIE_NAME, cookie.value.replace(".a3.", ".a6."), path="/api/talk/")
-                self.assertEqual(client.get("/api/talk/config?tester=a3").get_json(), needs_enrollment)
-                response = client.get("/a/?tester=a3")
-                self.assertEqual(response.status_code, 200)
-                response.close()
 
     def test_socket_origin_is_checked(self) -> None:
         self.assertTrue(same_origin("https://villagelensai.com", "villagelensai.com"))
@@ -83,14 +71,17 @@ class ConversationTests(unittest.TestCase):
             url = "/api/talk/turn?source=ary&target=en"
             self.assertEqual(client.get(url, headers=upgrade).status_code, 401)
             server.assert_not_called()
-            for tester_id, voice in (("a3", NN_VOICE), ("a6", AKUL_VOICE), ("a7", "")):
-                enroll(client, tester_id)
-                self.assertEqual(client.get(url + "&tester=a6", headers=upgrade).status_code, 200)
+            for tester_id in ("a1", "a3", "a6", "a7", "a10"):
+                client.post("/access", data={"tester": tester_id, "code": "test-code"})
+                self.assertEqual(client.get(f"{url}&tester={tester_id}", headers=upgrade).status_code, 200)
                 self.assertEqual(serve.call_args.args[1:3], ("ary", "en"))
-                self.assertEqual(serve.call_args.kwargs["profile_voice_id"], voice)
-            enroll(client, "a6")
-            client.get(url, headers={**upgrade, "Origin": "https://unrelated.example"})
-            self.assertEqual(serve.call_args.kwargs["profile_voice_id"], "")
+                self.assertTrue(serve.call_args.kwargs["allowed"])
+            client.get(url, headers=upgrade)
+            self.assertTrue(serve.call_args.kwargs["allowed"])
+            client.get(f"{url}&tester=a11", headers=upgrade)
+            self.assertFalse(serve.call_args.kwargs["allowed"])
+            client.get(f"{url}&tester=a6", headers={**upgrade, "Origin": "https://unrelated.example"})
+            self.assertFalse(serve.call_args.kwargs["allowed"])
 
     @patch("api.conversation.connect")
     @patch("api.conversation.requests.post")
@@ -112,7 +103,7 @@ class ConversationTests(unittest.TestCase):
         post.side_effect = [translated, audio]
         audio.__enter__.return_value = audio
         with patch.dict("os.environ", {"ELEVENLABS_API_KEY": "mock-speech", "OPENAI_API_KEY": "mock-translation"}):
-            serve_turn(browser, "es", "en", profile_voice_id=NN_VOICE, model="text-model",
+            serve_turn(browser, "es", "en", allowed=True, model="text-model",
                        response_text=lambda _: "How much is it?")
 
         self.assertEqual(browser.messages, [
@@ -142,22 +133,22 @@ class ConversationTests(unittest.TestCase):
         speech.side_effect = TurnError("SPEECH_UNAVAILABLE")
         browser = BrowserTurn([])
         with patch.dict("os.environ", {"OPENAI_API_KEY": "mock-translation"}):
-            serve_turn(browser, "en", "ary", profile_voice_id=AKUL_VOICE, model="text-model",
+            serve_turn(browser, "en", "ary", allowed=True, model="text-model",
                        response_text=lambda _: "فين المحطة ديال التران؟")
         self.assertIn("Moroccan Arabic (Darija)", post.call_args.kwargs["json"]["instructions"])
-        speech.assert_called_once_with("فين المحطة ديال التران؟", "ary", AKUL_VOICE)
+        speech.assert_called_once_with("فين المحطة ديال التران؟", "ary")
         self.assertEqual(browser.messages[-2], {"type": "translation", "text": "فين المحطة ديال التران؟"})
         self.assertEqual(browser.messages[-1], {"type": "error", "code": "SPEECH_UNAVAILABLE"})
 
     @patch("api.conversation._transcribe")
     def test_disabled_or_unsupported_pairs_cannot_open_a_paid_session(self, transcribe: MagicMock) -> None:
-        for voice, languages, code in (
-            ("", ("en", "pt"), "TALK_UNAVAILABLE"),
-            (NN_VOICE, ("es", "pt"), "INVALID_LANGUAGES"),
-            (AKUL_VOICE, ("en", "unknown"), "INVALID_LANGUAGES"),
+        for allowed, languages, code in (
+            (False, ("en", "pt"), "TALK_UNAVAILABLE"),
+            (True, ("es", "pt"), "INVALID_LANGUAGES"),
+            (True, ("en", "unknown"), "INVALID_LANGUAGES"),
         ):
             browser = BrowserTurn([])
-            serve_turn(browser, *languages, profile_voice_id=voice, model="text-model", response_text=lambda _: "")
+            serve_turn(browser, *languages, allowed=allowed, model="text-model", response_text=lambda _: "")
             self.assertEqual(browser.messages, [{"type": "error", "code": code}])
         transcribe.assert_not_called()
 
@@ -178,29 +169,29 @@ class ConversationTests(unittest.TestCase):
     @patch("api.conversation._transcribe")
     @patch("api.conversation._translate", return_value="test translation")
     @patch("api.conversation._speech", return_value=b"ID3")
-    def test_automatic_turn_routes_each_detected_language_and_keeps_voice_roles(
+    def test_automatic_turn_routes_each_detected_language_to_neutral_speech(
         self, speech: MagicMock, translate: MagicMock, transcribe: MagicMock,
     ) -> None:
-        for mine, other, reply, spoken, target, voice in (
-            ("en", "auto", "", "es", "en", DEFAULT_VOICE_ID),
-            ("en", "auto", "es", "en", "es", NN_VOICE),
-            ("kn", "hi", "", "hi", "kn", DEFAULT_VOICE_ID),
-            ("hi", "es", "", "hi", "es", NN_VOICE),
+        for mine, other, reply, spoken, target in (
+            ("en", "auto", "", "es", "en"),
+            ("en", "auto", "es", "en", "es"),
+            ("kn", "hi", "", "hi", "kn"),
+            ("hi", "es", "", "hi", "es"),
         ):
             with self.subTest(mine=mine, other=other, spoken=spoken):
                 browser = BrowserTurn([])
                 transcribe.return_value = ("test transcript", spoken)
-                serve_turn(browser, "", "", profile_voice_id=NN_VOICE, model="text-model",
+                serve_turn(browser, "", "", allowed=True, model="text-model",
                            response_text=lambda _: "", my_language=mine, other_language=other, reply_language=reply)
                 transcribe.assert_called_with(browser, mine, other)
                 self.assertEqual(translate.call_args.args, ("test transcript", spoken, target))
-                speech.assert_called_with("test translation", target, voice)
+                speech.assert_called_with("test translation", target)
                 self.assertEqual(browser.messages[0]["source"], spoken)
                 self.assertEqual(browser.messages[-1], {"type": "done"})
         browser = BrowserTurn([])
         translate.reset_mock()
         transcribe.return_value = ("test transcript", "en")
-        serve_turn(browser, "", "", profile_voice_id=NN_VOICE, model="text-model", response_text=lambda _: "",
+        serve_turn(browser, "", "", allowed=True, model="text-model", response_text=lambda _: "",
                    other_language="auto")
         translate.assert_not_called()
         self.assertEqual(browser.messages[-1], {"type": "error", "code": "CHOOSE_OTHER_LANGUAGE"})
@@ -217,7 +208,8 @@ class ConversationTests(unittest.TestCase):
                 ("नमस्ते", "hi", "eleven_flash_v2_5"),
             ):
                 with self.subTest(target=target):
-                    self.assertEqual(_speech(text, target, NN_VOICE), b"ID3")
+                    self.assertEqual(_speech(text, target), b"ID3")
+                    self.assertIn(DEFAULT_VOICE_ID, post.call_args.args[0])
                     self.assertEqual(post.call_args.kwargs["json"], {
                         "text": text, "model_id": model_id, "language_code": target,
                     })

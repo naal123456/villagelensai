@@ -28,13 +28,12 @@ test('worklet transmits bounded 16 kHz little-endian PCM and flushes the last sa
   assert.equal(microphone.process([[new Float32Array(4800)]]), false);
 });
 
-async function talkHarness(config, {workletAvailable = true, openOnLoad = false, acceptLink = true} = {}) {
+async function talkHarness(config, {workletAvailable = true, openOnLoad = false, testerId = 'a3'} = {}) {
   const elements = new Map();
   const sockets = [];
   const worklets = [];
   const played = [];
   const timers = new Map();
-  const enrollments = [];
   const replacedUrls = [];
   let stoppedTracks = 0;
   let contextsClosed = 0;
@@ -84,17 +83,11 @@ async function talkHarness(config, {workletAvailable = true, openOnLoad = false,
       getTracks: () => [{stop() { stoppedTracks++; }}],
     })}},
     document: {getElementById: element, addEventListener() {}},
-    location: {href: 'https://villagelensai.com/a/?tester=a3' + (openOnLoad ? '&talk=1' : ''), protocol: 'https:'},
+    location: {href: `https://villagelensai.com/a/?tester=${testerId}` + (openOnLoad ? '&talk=1' : ''), protocol: 'https:'},
     history: {replaceState: (_state, _title, url) => replacedUrls.push(url)},
     AudioWorkletNode: Worklet, WebSocket: Socket, URL, URLSearchParams, ArrayBuffer, DataView,
-    fetch: async (endpoint, options) => {
-      if (endpoint === '/access/link') {
-        assert.equal(options.method, 'POST');
-        enrollments.push(options.body.get('token'));
-        if (acceptLink) config = {enabled: true};
-        return {ok: acceptLink};
-      }
-      assert.equal(endpoint, '/api/talk/config?tester=a3');
+    fetch: async endpoint => {
+      assert.equal(endpoint, `/api/talk/config?tester=${testerId}`);
       return {ok: true, json: async () => config};
     },
     setTimeout: callback => { timers.set(++timerId, callback); return timerId; },
@@ -102,11 +95,11 @@ async function talkHarness(config, {workletAvailable = true, openOnLoad = false,
   });
   vm.runInContext(readScript('talk.js'), context);
   context.initializeTalk({
-    testerId: 'a3', openOnLoad, stop() {}, stopSpeech() {}, preparePlayback() {}, setAudioSessionType() {},
+    testerId, openOnLoad, stop() {}, stopSpeech() {}, preparePlayback() {}, setAudioSessionType() {},
     playAudio: async bytes => { played.push(bytes); return true; },
   });
   await new Promise(resolve => setImmediate(resolve));
-  return {element, sockets, worklets, played, timers, enrollments, replacedUrls,
+  return {element, sockets, worklets, played, timers, replacedUrls,
           stopped: () => stoppedTracks, closed: () => contextsClosed};
 }
 
@@ -116,50 +109,20 @@ test('disabled conversation leaves the launcher hidden', async () => {
   assert.equal(app.sockets.length, 0);
 });
 
-test('pilot browsers awaiting enrollment can find Live Talk and get the next step', async () => {
-  const app = await talkHarness({enabled: false, enrollment_required: true});
-  assert.equal(app.element('talk-open').hidden, false);
-  app.element('talk-open').onclick();
-  assert.equal(app.element('talk-panel').open, true);
-  assert.match(app.element('talk-status').textContent, /signed A3 link in this browser/);
-  assert.equal(app.element('talk-enrollment').hidden, false);
-  assert.equal(app.element('talk-turn-controls').hidden, true);
-  await app.element('talk-listen').onclick();
-  assert.equal(app.sockets.length, 0);
-});
-
-test('a pasted same-site link activates Talk without leaving the dialog', async () => {
-  const app = await talkHarness({enabled: false, enrollment_required: true});
-  app.element('talk-open').onclick();
-  const link = app.element('talk-enrollment-link');
-  const form = app.element('talk-enrollment');
-  const submit = () => form.onsubmit({preventDefault() {}});
-  for (const badLink of [
-    'https://other.example/access#enroll=a3.example-token',
-    'https://villagelensai.com/access#enroll=a7.other-profile',
-  ]) {
-    link.value = badLink;
-    await submit();
-    assert.deepEqual(app.enrollments, []);
+test('A1 and A10 can start Live Talk from the normal reader', async () => {
+  for (const testerId of ['a1', 'a10']) {
+    const app = await talkHarness({enabled: true}, {testerId});
+    assert.equal(app.element('talk-open').hidden, false);
+    app.element('talk-open').onclick();
+    assert.equal(app.element('talk-panel').open, true);
+    assert.equal(app.element('talk-turn-controls').hidden, false);
+    assert.equal(app.element('talk-status').textContent, '');
+    await app.element('talk-listen').onclick();
+    sendMicrophone(app, 1800, 2);
+    const endpoint = new URL(app.sockets[0].url);
+    assert.equal(endpoint.searchParams.get('tester'), testerId);
+    app.element('talk-close').onclick();
   }
-  link.value = 'https://villagelensai.com/access?talk=1#enroll=a3.example-token';
-  await submit();
-  assert.deepEqual(app.enrollments, ['a3.example-token']);
-  assert.equal(link.value, '');
-  assert.equal(form.hidden, true);
-  assert.equal(app.element('talk-panel').open, true);
-  assert.equal(app.element('talk-turn-controls').hidden, false);
-  assert.equal(app.sockets.length, 0);
-});
-
-test('a rejected enrollment keeps the form available for retry', async () => {
-  const app = await talkHarness({enabled: false, enrollment_required: true}, {acceptLink: false});
-  app.element('talk-open').onclick();
-  app.element('talk-enrollment-link').value = 'https://villagelensai.com/access#enroll=a3.rejected';
-  await app.element('talk-enrollment').onsubmit({preventDefault() {}});
-  assert.match(app.element('talk-status').textContent, /Could not activate/);
-  assert.equal(app.element('talk-enrollment-submit').disabled, false);
-  assert.equal(app.element('talk-turn-controls').hidden, true);
 });
 
 test('a one-tap Talk link opens the enrolled dialog without starting recording', async () => {
@@ -202,7 +165,7 @@ test('one listening tap detects an utterance, plays the reply and listens for th
   assert.equal(app.sockets.length, 0);
   sendMicrophone(app, 1800, 2);
   const first = app.sockets[0];
-  assert.equal(first.url, 'wss://villagelensai.com/api/talk/turn?my_language=en&other_language=auto&reply_language=');
+  assert.equal(first.url, 'wss://villagelensai.com/api/talk/turn?tester=a3&my_language=en&other_language=auto&reply_language=');
   assert.equal(first.sent.length, 0);
   first.event({type: 'ready', seconds: 15});
   assert.equal(first.sent.length, 4);

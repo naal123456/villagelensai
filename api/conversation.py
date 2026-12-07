@@ -3,7 +3,6 @@ from __future__ import annotations
 import base64
 import json
 import os
-import re
 import threading
 import time
 from collections.abc import Callable
@@ -35,8 +34,6 @@ MAX_FRAME_BYTES = 8192
 MAX_TEXT_CHARACTERS = 1200
 MAX_SPEECH_BYTES = 1_000_000
 DEFAULT_VOICE_ID = "JBFqnCBsd6RMkjVDRZzb"
-PROFILE_VOICE_SETTINGS = {"a3": "NN_VOICE", "a6": "AKUL_VOICE"}
-VOICE_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{10,80}")
 _turn_lock = threading.Lock()
 
 
@@ -44,18 +41,12 @@ class TurnError(Exception):
     """An error code that is safe to show to the browser."""
 
 
-def profile_voice(tester_id: str | None) -> str:
-    setting = PROFILE_VOICE_SETTINGS.get(tester_id or "")
-    if (
-        setting
-        and os.environ.get("VILLAGELENS_TALK_ENABLED") == "1"
+def available() -> bool:
+    return (
+        os.environ.get("VILLAGELENS_TALK_ENABLED") == "1"
         and bool(os.environ.get("ELEVENLABS_API_KEY", "").strip())
         and bool(os.environ.get("OPENAI_API_KEY", "").strip())
-    ):
-        voice_id = os.environ.get(setting, "").strip()
-        if VOICE_ID_PATTERN.fullmatch(voice_id):
-            return voice_id
-    return ""
+    )
 
 
 def same_origin(origin: str, host: str) -> bool:
@@ -188,13 +179,11 @@ def _translate(
     return translation
 
 
-def _speech(text: str, target: str, voice_id: str) -> bytes:
-    if not VOICE_ID_PATTERN.fullmatch(voice_id):
-        raise TurnError("SPEECH_UNAVAILABLE")
+def _speech(text: str, target: str) -> bytes:
     audio = bytearray()
     model_id = "eleven_v3" if target == "kn" else "eleven_flash_v2_5"
     with requests.post(
-        f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}/stream",
+        f"https://api.elevenlabs.io/v1/text-to-speech/{DEFAULT_VOICE_ID}/stream",
         headers={"xi-api-key": os.environ["ELEVENLABS_API_KEY"].strip()},
         params={"output_format": "mp3_22050_32"},
         json={"text": text, "model_id": model_id, "language_code": LANGUAGES[target][1]},
@@ -212,11 +201,11 @@ def _speech(text: str, target: str, voice_id: str) -> bytes:
 
 
 def serve_turn(
-    socket: Any, source: str, target: str, *, profile_voice_id: str, model: str,
+    socket: Any, source: str, target: str, *, allowed: bool, model: str,
     response_text: Callable[[dict[str, Any]], str], my_language: str = "en",
     other_language: str = "", reply_language: str = "",
 ) -> None:
-    if not profile_voice_id:
+    if not allowed:
         _message(socket, "error", code="TALK_UNAVAILABLE")
         return
     if other_language:
@@ -250,8 +239,7 @@ def serve_turn(
         translation = _translate(transcript, source, target, model=model, response_text=response_text)
         _message(socket, "translation", text=translation)
         phase = "SPEECH_UNAVAILABLE"
-        voice_id = profile_voice_id if source == my_language else DEFAULT_VOICE_ID
-        socket.send(_speech(translation, target, voice_id))
+        socket.send(_speech(translation, target))
         _message(socket, "done")
     except ConnectionClosed:
         pass
