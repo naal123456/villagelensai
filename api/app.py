@@ -28,6 +28,7 @@ from flask_sock import Sock
 from PIL import Image, ImageOps, UnidentifiedImageError
 from simple_websocket.errors import ConnectionClosed
 
+from .conversation import profile_voice as talk_profile_voice, same_origin as talk_same_origin, serve_turn
 from .mentra_bridge import MentraBridgeError, MentraSessionHub
 from .mentra_enrollment import (
     CREDENTIAL_SCHEMA as MENTRA_CREDENTIAL_SCHEMA,
@@ -70,7 +71,7 @@ OPENAI_TRANSLATION_MODEL = os.environ.get("VILLAGELENS_TRANSLATION_MODEL", "gpt-
 OPENAI_STAGE_TWO_ANALYSIS_VERSION = "luna-compact-v1"
 OPENAI_STAGE_THREE_ANALYSIS_VERSION = "terra-ocr-grounded-v4"
 OPENAI_STAGE_FOUR_ANALYSIS_VERSION = "sol-ocr-review-v4"
-APP_VERSION = "2026-12-06.3"
+APP_VERSION = "2026-12-06.4"
 DEFAULT_OCR_LANGUAGES = ("eng", "kan")
 PHOTO_OCR_LANGUAGES = {
     "es-ES": ("spa", "eng"),
@@ -120,6 +121,7 @@ SPEECH_LANGUAGE_PATTERNS = {
 }
 ACCESS_COOKIE_NAME = "villagelens_access_v2"
 TESTER_COOKIE_NAME = "villagelens_tester_v1"
+TALK_PROFILE_COOKIE_NAME = "villagelens_talk_profile_v1"
 LEGACY_ACCESS_COOKIE_NAMES = ("villagelens_access",)
 ACCESS_COOKIE_TTL_SECONDS = 30 * 24 * 60 * 60
 MAX_QUESTION_CHARACTERS = 500
@@ -161,6 +163,7 @@ DEMO_ASSETS = {
 }
 APP_ASSETS = {
     "manifest.webmanifest", "sw.js", "icon.svg", "icon-192.png", "icon-512.png",
+    "talk.js", "talk-microphone.js",
 }
 OUTPUT_LANGUAGES = {"kn", "en"}
 VERIFIED_CAPTURE_REGIONS = {
@@ -266,18 +269,20 @@ def _access_configured() -> bool:
     )
 
 
-def _access_signature(issued: str) -> str:
+def _access_signature(issued: str, tester_id: str = "") -> str:
     code_hash = hashlib.sha256(_access_code().encode("utf-8")).hexdigest()
+    payload = f"talk-profile:{issued}:{tester_id}:{code_hash}" if tester_id else f"{issued}:{code_hash}"
     return hmac.new(
         str(app.config["VILLAGELENS_SESSION_SECRET"]).encode("utf-8"),
-        f"{issued}:{code_hash}".encode("utf-8"),
+        payload.encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
 
 
-def _access_token() -> str:
+def _access_token(tester_id: str = "") -> str:
     issued = str(int(time.time()))
-    return f"{issued}.{_access_signature(issued)}"
+    signature = _access_signature(issued, tester_id)
+    return f"{issued}.{tester_id}.{signature}" if tester_id else f"{issued}.{signature}"
 
 
 def _tester_link_token(tester_id: str) -> str:
@@ -304,25 +309,35 @@ def _tester_from_link(token: str) -> str:
     return tester_id if hmac.compare_digest(token, expected) else ""
 
 
+def _verify_access_token(token: str, *, profile: bool = False) -> str | None:
+    try:
+        identity, signature = token.rsplit(".", 1)
+        issued, separator, tester_id = identity.partition(".")
+        age = int(time.time()) - int(issued)
+    except ValueError:
+        return None
+    if (
+        -60 <= age <= ACCESS_COOKIE_TTL_SECONDS
+        and bool(separator) == profile
+        and (not profile or TESTER_ID_PATTERN.fullmatch(tester_id))
+        and re.fullmatch(r"[a-f0-9]{64}", signature)
+        and hmac.compare_digest(signature, _access_signature(issued, tester_id))
+    ):
+        return tester_id
+    return None
+
+
 def _has_access() -> bool:
     if not _access_configured():
         return not (
             app.config.get("VILLAGELENS_ACCESS_CODE")
             or app.config.get("VILLAGELENS_SESSION_SECRET")
         )
-    for name in (ACCESS_COOKIE_NAME, *LEGACY_ACCESS_COOKIE_NAMES):
-        for token in request.cookies.getlist(name):
-            try:
-                issued, signature = token.split(".", 1)
-                age = int(time.time()) - int(issued)
-            except (TypeError, ValueError):
-                continue
-            if (
-                -60 <= age <= ACCESS_COOKIE_TTL_SECONDS
-                and hmac.compare_digest(signature, _access_signature(issued))
-            ):
-                return True
-    return False
+    return any(
+        _verify_access_token(token) is not None
+        for name in (ACCESS_COOKIE_NAME, *LEGACY_ACCESS_COOKIE_NAMES)
+        for token in request.cookies.getlist(name)
+    )
 
 
 @app.before_request
@@ -413,7 +428,8 @@ def root() -> Response:
     return redirect("/access" if _access_configured() else "/a/", code=302)
 
 
-def _with_access_cookie(response: Response, tester_id: str = "") -> Response:
+def _with_access_cookie(response: Response, tester_id: str = "", *, enroll_talk: bool = False) -> Response:
+    tester_id = tester_id if TESTER_ID_PATTERN.fullmatch(tester_id) else ""
     for legacy_name in LEGACY_ACCESS_COOKIE_NAMES:
         response.delete_cookie(
             legacy_name,
@@ -431,7 +447,7 @@ def _with_access_cookie(response: Response, tester_id: str = "") -> Response:
         samesite="Lax",
         path="/",
     )
-    if TESTER_ID_PATTERN.fullmatch(tester_id):
+    if tester_id:
         response.set_cookie(
             TESTER_COOKIE_NAME,
             tester_id,
@@ -441,6 +457,18 @@ def _with_access_cookie(response: Response, tester_id: str = "") -> Response:
             samesite="Lax",
             path="/a/",
         )
+    if tester_id and enroll_talk:
+        response.set_cookie(
+            TALK_PROFILE_COOKIE_NAME,
+            _access_token(tester_id),
+            max_age=ACCESS_COOKIE_TTL_SECONDS,
+            secure=True,
+            httponly=True,
+            samesite="Lax",
+            path="/api/talk/",
+        )
+    else:
+        response.delete_cookie(TALK_PROFILE_COOKIE_NAME, secure=True, httponly=True, samesite="Lax", path="/api/talk/")
     return response
 
 
@@ -453,7 +481,7 @@ def access_link() -> Response | tuple[Response, int]:
         return jsonify(error="ACCESS_LINK_INVALID"), 401
     next_lane = "c" if request.form.get("next", "").strip().lower() == "c" else "a"
     return _with_access_cookie(
-        jsonify(destination=f"/{next_lane}/?tester={tester_id}"), tester_id,
+        jsonify(destination=f"/{next_lane}/?tester={tester_id}"), tester_id, enroll_talk=True,
     )
 
 
@@ -2120,6 +2148,27 @@ def _synthesize_speech(text: str, language: str = "kn-IN") -> bytes:
         timeout=20,
     )
     return bytes(response.audio_content)
+
+
+def _talk_profile_voice() -> str:
+    if not _access_configured():
+        return ""
+    tester_id = _verify_access_token(request.cookies.get(TALK_PROFILE_COOKIE_NAME, ""), profile=True)
+    return talk_profile_voice(tester_id)
+
+
+@app.get("/api/talk/config")
+def talk_config() -> Response:
+    return jsonify(enabled=bool(_talk_profile_voice()))
+
+
+@sock.route("/api/talk/turn")
+def talk_turn(socket: Any) -> None:
+    voice = _talk_profile_voice() if talk_same_origin(request.headers.get("Origin", ""), request.host) else ""
+    serve_turn(
+        socket, request.args.get("source", ""), request.args.get("target", ""),
+        profile_voice_id=voice, model=OPENAI_TRANSLATION_MODEL, response_text=_openai_output_text,
+    )
 
 
 @app.post("/api/translate")

@@ -56,6 +56,22 @@
     #photo-language-label { margin: 4px auto 0; color: #c7d1da; font-size: .85rem; }
     #photo-language { min-height: 44px; margin-left: 4px; padding: 4px 8px; border: 1px solid #52606d;
       border-radius: 8px; background: #26323b; color: white; font: inherit; }
+    #talk-open { margin-left: 6px; padding: 4px 13px; font-size: .9rem; }
+    #talk-panel { width: min(calc(100% - 24px), 28rem); max-height: 85vh; overflow: auto; padding: 16px;
+      border: 1px solid #52606d; border-radius: 14px; background: #182129; color: #f5f7fa; }
+    #talk-panel::backdrop { background: rgba(0,0,0,.65); }
+    #talk-panel header { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 12px; }
+    #talk-panel h2 { margin: 0; font-size: 1.25rem; }
+    #talk-panel button { padding: 7px 11px; font-size: 1rem; }
+    #talk-language { display: block; width: 100%; min-height: 44px; margin: 4px 0 12px; padding: 6px;
+      border: 1px solid #52606d; border-radius: 8px; background: #26323b; color: white; font: inherit; }
+    .talk-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    #talk-mine { border-color: #7bcaff; }
+    #talk-theirs { border-color: #ffb052; }
+    #talk-status { min-height: 1.3em; margin: 10px 0; }
+    #talk-captions { margin: 10px 0; padding: 10px; border-radius: 8px; background: #26323b; overflow-wrap: anywhere; }
+    #talk-captions dt { color: #c7d1da; font-size: .85rem; }
+    #talk-captions dd { margin: 4px 0 9px; white-space: pre-wrap; }
     #owner-badge { display: inline-block; margin: 4px 0 0; padding: 3px 10px; border-radius: 999px;
       background: #f5f7fa; color: #101418; border: 2px solid #39ad68; font-size: .9rem; font-weight: 800; }
     #owner-badge[hidden] { display: none; }
@@ -190,7 +206,7 @@
         <span class="bar" id="quality-1"></span><span class="bar" id="quality-2"></span>
         <span class="bar" id="quality-3"></span><button class="bar" id="quality-4" aria-label="Request strongest reading" data-tip="Request strongest reading"></button>
         <span id="quality-timer">—</span>
-        <span id="app-version" aria-label="Tester and app version">v2026-12-06.3</span>
+        <span id="app-version" aria-label="Tester and app version">v2026-12-06.4</span>
       </div>
       <p id="mic-status" role="status" aria-live="assertive" hidden></p>
       <label id="photo-language-label" hidden>New photo language
@@ -203,6 +219,7 @@
           <option value="fr-FR">French</option>
         </select>
       </label>
+      <button id="talk-open" type="button" hidden>Talk</button>
     </section>
     <div class="gallery" aria-label="Saved pages">
       <button id="previous" aria-label="Previous page" data-tip="Previous page">‹</button>
@@ -305,6 +322,27 @@
       </div>
     </div>
   </section>
+  <dialog id="talk-panel" aria-labelledby="talk-title">
+    <header><h2 id="talk-title">Talk</h2><button id="talk-close" type="button">Close</button></header>
+    <label for="talk-language">Other speaker’s language</label>
+    <select id="talk-language">
+      <option value="es">Spanish (Spain)</option>
+      <option value="pt">Portuguese (Portugal)</option>
+      <option value="ary">Darija</option>
+      <option value="fr">French</option>
+    </select>
+    <div class="talk-actions">
+      <button id="talk-mine" type="button">I speak English</button>
+      <button id="talk-theirs" type="button">They speak Spanish</button>
+    </div>
+    <p id="talk-status" role="status"></p>
+    <dl id="talk-captions" hidden>
+      <dt>Heard</dt><dd id="talk-source" dir="auto"></dd>
+      <dt>Translation</dt><dd id="talk-translation" dir="auto"></dd>
+    </dl>
+    <button id="talk-replay" type="button" hidden>Replay translation</button>
+  </dialog>
+  <script src="/a/talk.js?v=2026-12-06.4"></script>
   <script>
     const $ = id => document.getElementById(id);
     const initialParameters=new URLSearchParams(location.search);
@@ -979,9 +1017,29 @@
     function showKannadaVoiceError() {
       status.textContent=englishMode?'Natural voice is temporarily unavailable; using the phone voice.':'ಸಹಜ ಧ್ವನಿ ತಾತ್ಕಾಲಿಕವಾಗಿ ಲಭ್ಯವಿಲ್ಲ. ಫೋನ್ ಧ್ವನಿಯನ್ನು ಬಳಸುತ್ತಿದೆ.';
     }
+    async function playAudioBuffer(context,buffer,generation) {
+      if (context!==audioContext||context.state!=='running') context=await ensureAudioContext();
+      if (!context||generation!==speechGeneration) return false;
+      return new Promise(resolve=>{
+        const source=context.createBufferSource(); activeAudioSource=source;
+        source.buffer=buffer; source.connect(context.destination);
+        let finished=false;
+        const finish=ok=>{ if (finished) return; finished=true;
+          clearTimeout(watchdog);
+          if (activeAudioSource===source) activeAudioSource=null;
+          if (activeAudioResolve===finish) activeAudioResolve=null; resolve(ok); };
+        const watchdog=setTimeout(()=>{
+          finish(false);
+          try { source.stop(); } catch (_) {}
+        },buffer.duration*1000+5000);
+        activeAudioResolve=finish;
+        source.onended=()=>finish(generation===speechGeneration);
+        try { source.start(); } catch (_) { finish(false); }
+      });
+    }
     async function playServerSpeech(text,language,generation) {
       try {
-        let context=await ensureAudioContext();
+        const context=await ensureAudioContext();
         if (!context||generation!==speechGeneration) return false;
         const cacheKey=`${language}:${text}`; let buffer=speechAudioCache.get(cacheKey);
         if (!buffer) {
@@ -995,25 +1053,19 @@
           buffer=await context.decodeAudioData(await response.arrayBuffer());
           speechAudioCache.set(cacheKey,buffer);
         }
-        if (context!==audioContext||context.state!=='running') context=await ensureAudioContext();
-        if (!context||generation!==speechGeneration) return false;
-        return await new Promise(resolve=>{
-          const source=context.createBufferSource(); activeAudioSource=source;
-          source.buffer=buffer; source.connect(context.destination);
-          let finished=false;
-          const finish=ok=>{ if (finished) return; finished=true;
-            clearTimeout(watchdog);
-            if (activeAudioSource===source) activeAudioSource=null;
-            if (activeAudioResolve===finish) activeAudioResolve=null; resolve(ok); };
-          const watchdog=setTimeout(()=>{
-            finish(false);
-            try { source.stop(); } catch (_) {}
-          },buffer.duration*1000+5000);
-          activeAudioResolve=finish;
-          source.onended=()=>finish(generation===speechGeneration);
-          source.start();
-        });
+        return await playAudioBuffer(context,buffer,generation);
       } catch (_) { if (generation===speechGeneration) showKannadaVoiceError(); return false; }
+    }
+    async function playTalkAudio(bytes) {
+      stopSpeechOnly();
+      setAudioSessionType('playback');
+      const generation=speechGeneration;
+      try {
+        const context=await ensureAudioContext();
+        if (!context||generation!==speechGeneration) return false;
+        const buffer=await context.decodeAudioData(bytes);
+        return await playAudioBuffer(context,buffer,generation);
+      } catch (_) { return false; }
     }
     async function speakRaw(text,sourceLanguage='') {
       stopSpeechOnly();
@@ -2708,7 +2760,13 @@
       const file=photoInput.files&&photoInput.files[0];
       if (file) { track('photo_picker_selected'); useCapture(file,{source:'photo-library-v1'}); }
     };
-    document.addEventListener('click',unlockAudioPlayback,{capture:true,passive:true});
+    document.addEventListener('click',event=>{
+      if (!$('talk-panel').open) unlockAudioPlayback(event);
+    },{capture:true,passive:true});
+    if (englishMode&&typeof initializeTalk==='function') {
+      initializeTalk({stop,stopSpeech:stopSpeechOnly,preparePlayback:unlockAudioPlayback,
+        setAudioSessionType,playAudio:playTalkAudio});
+    }
     document.addEventListener('visibilitychange',async()=>{
       if (document.hidden) { stop(); closePiCamera(); return; }
       if (audioContext) discardAudioContext();

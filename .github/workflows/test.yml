@@ -18,4 +18,4 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python -m unittest discover -s tests
-      - run: node --test tests/test_photo_reader.js
+      - run: node --test tests/test_photo_reader.js tests/test_talk.js
