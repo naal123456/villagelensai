@@ -67,10 +67,10 @@ VillageLensAI has become a practical multilingual reading and learning tool:
   playback fails. See `docs/READER_FOLLOWUP_20261206.md`.
 - Version `2026-12-06.3` improves Safari audio activation and uses saved
   meanings for identified Tifinagh rows. See `docs/SAFARI_TIFINAGH_20261206.md`.
-- Talk uses the configured participant voice for outgoing translations in
-  the English reader. Version `2026-12-07.2` assigns the Talk pilot to signed
-  A3 and A6 enrollments and records the owner’s roster with Akul on A6 and
-  Rupa on A7. See `docs/TALK_PILOT.md`.
+- Version `2026-12-07.3` places Live Talk immediately after the photo question
+  mic. It shows enrollment guidance when a pilot browser needs its signed
+  link. The pilot is assigned to A3 and A6 (Akul). A7 (Rupa) uses the photo
+  reader. See `docs/TALK_PILOT.md`.
 - Imported WhatsApp screenshots and saved document photographs use the same
   retained OCR, inference, language, audio, gallery, and question pipeline as
   camera captures.
@@ -83,19 +83,19 @@ school learning are valuable extensions, not replacements for that mission.
 
 - Repository: `https://github.com/naal123456/villagelensai`
 - Branch: `main`
-- Current source commit: `4a80172`
-- Application version: `2026-12-07.2`
+- Current source commit: `89a3d0d`
+- Application version: `2026-12-07.3`
 - Cloud project/service/region: `villagelensai` / `vlens-a` / `us-central1`
-- Live revision: `vlens-a-00094-tbq`, 100 percent traffic
-- Image: `gcr.io/villagelensai/vlens-pi-c-test:4a80172`
+- Live revision: `vlens-a-00095-fj2`, 100 percent traffic
+- Image: `gcr.io/villagelensai/vlens-pi-c-test:89a3d0d`
 - Container digest:
-  `sha256:cdd39adbf4bd755835bf152d4978e4662a8f43effe98ccdaeec8f201695160c8`
-- Cloud Build: `4cd8b9dc-418f-4d35-a12d-108a0c637f71`
+  `sha256:ca331a2b19cd19b8fa8def27eeb1a7ead35ebf39b89c5a1b4510b0fe20d10b09`
+- Cloud Build: `f9d21b5b-39ab-4903-8005-d5fc4a27e273`
 - Public health rechecked 2026-12-07: HTTP 200, access gate enabled, no missing
-  OCR models, version `2026-12-07.2`, and stage 4 manual
-- Last full local validation: 136 Python tests, 14 JavaScript tests, and
-  compilation and formatting checks
-- Rollback: route traffic to `vlens-a-00091-s7q` (`2026-12-06.3`)
+  OCR models, version `2026-12-07.3`, and stage 4 manual
+- Last full local validation: 136 Python tests, 15 JavaScript tests,
+  compilation and formatting checks, and a 320-pixel browser viewport check
+- Toolbar rollback: route traffic to `vlens-a-00094-tbq` (`2026-12-07.2`)
 
 Physical iPhone Safari testing of the public camera and Kannada-audio paths
 remains pending for this version.

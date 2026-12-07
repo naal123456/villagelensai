@@ -108,7 +108,36 @@ at a time per instance.
   synthetic A6 Talk turn. The Kannada reader endpoint also returned MP3.
   Physical iPhone testing remains pending.
 
+## Live Talk toolbar
+
+- Version `2026-12-07.3` replaces the installation control with Live Talk
+  immediately after the photo question mic. A configured pilot tester sees
+  the button in either reader language, including a reader-only session
+  that needs signed enrollment before recording.
+- Source `89a3d0d`, Cloud Build `f9d21b5b-39ab-4903-8005-d5fc4a27e273`,
+  image `gcr.io/villagelensai/vlens-pi-c-test:89a3d0d`, digest
+  `sha256:ca331a2b19cd19b8fa8def27eeb1a7ead35ebf39b89c5a1b4510b0fe20d10b09`.
+- Staging candidate `vlens-pi-c-test-00039-nih` passed the toolbar, enrollment,
+  and synthetic audio checks. The temporary tag was removed. Production
+  revision `vlens-a-00095-fj2` receives 100 percent of traffic with the
+  approved runtime and instance limits.
+- Local checks passed 136 Python tests, 15 JavaScript tests, syntax and
+  compilation checks, and `git diff --check`. A Chrome test at 320 pixels
+  verified that Live Talk fits beside the mic, opens enrollment guidance,
+  and opens turn controls after signed enrollment.
+- Public checks confirmed the toolbar and A3 activation guidance, signed
+  access rules, a synthetic Portuguese translation with audio, and Kannada
+  reader MP3. Physical iPhone Safari checks remain pending.
+
 ## Rollback
+
+For a toolbar regression, restore version `2026-12-07.2`.
+
+```sh
+gcloud run services update-traffic vlens-a \
+  --project villagelensai --region us-central1 \
+  --to-revisions vlens-a-00094-tbq=100
+```
 
 Restore the reader-only revision if Talk must be paused during rollback.
 
