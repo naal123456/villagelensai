@@ -6,6 +6,8 @@ function initializeTalk({testerId, openOnLoad, stop, stopSpeech, preparePlayback
   const listenButton = document.getElementById('talk-listen');
   const status = document.getElementById('talk-status');
   const captions = document.getElementById('talk-captions');
+  const sourceLabel = document.getElementById('talk-source-label');
+  const translationLabel = document.getElementById('talk-translation-label');
   const source = document.getElementById('talk-source');
   const translation = document.getElementById('talk-translation');
   const replay = document.getElementById('talk-replay');
@@ -15,6 +17,7 @@ function initializeTalk({testerId, openOnLoad, stop, stopSpeech, preparePlayback
   const browserMessage = 'Use a browser that can access your microphone to start Live Talk.';
   const page = new URL(location.href);
   const configEndpoint = `/api/talk/config?${new URLSearchParams({tester: testerId})}`;
+  const languageNames = new Map(Array.from(myLanguage.options, option => [option.value, option.textContent]));
 
   let session = null;
   let lastAudio = null;
@@ -138,6 +141,7 @@ function initializeTalk({testerId, openOnLoad, stop, stopSpeech, preparePlayback
     } else if (message.type === 'partial' || message.type === 'transcript') {
       captions.hidden = false;
       source.textContent = message.text;
+      if (languageNames.has(message.source)) sourceLabel.textContent = `Heard (${languageNames.get(message.source)})`;
       if (message.source && message.source !== active.mine && active.other === 'auto') {
         active.replyLanguage = message.source;
       }
@@ -148,6 +152,9 @@ function initializeTalk({testerId, openOnLoad, stop, stopSpeech, preparePlayback
     } else if (message.type === 'translation') {
       captions.hidden = false;
       translation.textContent = message.text;
+      if (languageNames.has(message.target)) {
+        translationLabel.textContent = `Translation (${languageNames.get(message.target)})`;
+      }
     } else if (message.type === 'done') {
       closeTurn(active);
       lastAudio = turn.audio || null;
@@ -183,6 +190,8 @@ function initializeTalk({testerId, openOnLoad, stop, stopSpeech, preparePlayback
     lastAudio = null;
     replay.hidden = true;
     captions.hidden = true;
+    sourceLabel.textContent = 'Heard';
+    translationLabel.textContent = 'Translation';
     source.textContent = '';
     translation.textContent = '';
     status.textContent = 'Listening…';
@@ -255,7 +264,7 @@ function initializeTalk({testerId, openOnLoad, stop, stopSpeech, preparePlayback
       active.stream = stream;
       await resume;
       if (session !== active) return;
-      await active.context.audioWorklet.addModule('/a/talk-microphone.js?v=2026-12-07.6');
+      await active.context.audioWorklet.addModule('/a/talk-microphone.js?v=2026-12-07.7');
       if (session !== active) return;
       active.input = active.context.createMediaStreamSource(active.stream);
       active.microphone = new AudioWorkletNode(active.context, 'talk-microphone');

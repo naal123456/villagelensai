@@ -43,7 +43,9 @@ async function talkHarness(config, {workletAvailable = true, openOnLoad = false,
       elements.set(id, {
         hidden: true, open: false, listeners: {}, parentElement: {classList: {add() {}}},
         value: id === 'talk-my-language' ? 'en' : 'auto',
-        options: ['auto', 'en', 'es', 'pt', 'kn', 'hi'].map(value => ({value})),
+        options: Object.entries({auto: 'Detect automatically', en: 'English', es: 'Spanish (Spain)',
+                                 pt: 'Portuguese (Portugal)', kn: 'Kannada', hi: 'Hindi'})
+          .map(([value, textContent]) => ({value, textContent})),
         get selectedOptions() { return this.options.filter(option => option.value === this.value); },
         addEventListener(kind, fn) { this.listeners[kind] = fn; },
         showModal() { this.open = true; },
@@ -176,7 +178,7 @@ test('one listening tap detects an utterance, plays the reply and listens for th
   assert.equal(app.element('talk-source').textContent, 'Buenos');
   first.event({type: 'processing'});
   first.event({type: 'transcript', text: 'Buenos días.', source: 'es'});
-  first.event({type: 'translation', text: 'Good morning.'});
+  first.event({type: 'translation', text: 'Good morning.', target: 'en'});
   first.event(new ArrayBuffer(100));
   first.event({type: 'done'});
   await new Promise(resolve => setImmediate(resolve));
@@ -184,6 +186,8 @@ test('one listening tap detects an utterance, plays the reply and listens for th
   assert.equal(app.closed(), 0);
   assert.equal(app.stopped(), 0);
   assert.equal(app.element('talk-translation').textContent, 'Good morning.');
+  assert.equal(app.element('talk-source-label').textContent, 'Heard (Spanish (Spain))');
+  assert.equal(app.element('talk-translation-label').textContent, 'Translation (English)');
   await app.element('talk-replay').onclick();
   assert.equal(app.played.length, 2);
   sendMicrophone(app, 1800, 2);

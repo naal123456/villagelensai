@@ -92,11 +92,14 @@ def _transcribe(socket: Any, locale: str, other_locale: str = "") -> tuple[str, 
         "audio_format": "pcm_16000",
         "commit_strategy": "manual",
     }
-    if other_locale != "auto":
+    # Pair hints bias some Indian-accented English turns toward Hindi even when
+    # the transcript is English. Detect freely, then validate the selected pair.
+    use_hints = other_locale != "auto" and {locale, other_locale} != {"en", "hi"}
+    if use_hints:
         settings["language_code"] = LANGUAGES[locale][1]
     if other_locale:
         settings["include_language_detection"] = "true"
-        if other_locale != "auto":
+        if use_hints:
             settings["secondary_languages"] = LANGUAGES[other_locale][1]
     query = urlencode(settings)
     headers = {"xi-api-key": os.environ["ELEVENLABS_API_KEY"].strip()}
@@ -237,7 +240,7 @@ def serve_turn(
             _message(socket, "transcript", text=transcript)
         phase = "TRANSLATION_UNAVAILABLE"
         translation = _translate(transcript, source, target, model=model, response_text=response_text)
-        _message(socket, "translation", text=translation)
+        _message(socket, "translation", text=translation, target=target)
         phase = "SPEECH_UNAVAILABLE"
         socket.send(_speech(translation, target))
         _message(socket, "done")

@@ -7,7 +7,7 @@ from collections import deque
 from unittest.mock import MagicMock, patch
 
 from api.app import app
-from api.conversation import DEFAULT_VOICE_ID, _speech, _transcribe, same_origin, serve_turn
+from api.conversation import DEFAULT_VOICE_ID, TurnError, _speech, _transcribe, same_origin, serve_turn
 
 
 PILOT_ENV = {"VILLAGELENS_TALK_ENABLED": "1", "ELEVENLABS_API_KEY": "mock-speech",
@@ -109,7 +109,7 @@ class ConversationTests(unittest.TestCase):
         self.assertEqual(browser.messages, [
             {"type": "ready", "seconds": 15}, {"type": "partial", "text": "¿Cuánto"},
             {"type": "processing"}, {"type": "transcript", "text": "¿Cuánto cuesta?"},
-            {"type": "translation", "text": "How much is it?"}, b"ID3\x01\x02", {"type": "done"},
+            {"type": "translation", "text": "How much is it?", "target": "en"}, b"ID3\x01\x02", {"type": "done"},
         ])
         upstream_frames = [json.loads(call.args[0]) for call in upstream.send.call_args_list]
         self.assertEqual([base64.b64decode(frame["audio_base_64"]) for frame in upstream_frames], [first, last])
@@ -126,8 +126,6 @@ class ConversationTests(unittest.TestCase):
     def test_outgoing_darija_is_requested_and_captions_survive_voice_failure(
         self, post: MagicMock, speech: MagicMock, transcribe: MagicMock,
     ) -> None:
-        from api.conversation import TurnError
-
         transcribe.return_value = ("Where is the train station?", "en")
         post.return_value.status_code = 200
         speech.side_effect = TurnError("SPEECH_UNAVAILABLE")
@@ -137,7 +135,7 @@ class ConversationTests(unittest.TestCase):
                        response_text=lambda _: "فين المحطة ديال التران؟")
         self.assertIn("Moroccan Arabic (Darija)", post.call_args.kwargs["json"]["instructions"])
         speech.assert_called_once_with("فين المحطة ديال التران؟", "ary")
-        self.assertEqual(browser.messages[-2], {"type": "translation", "text": "فين المحطة ديال التران؟"})
+        self.assertEqual(browser.messages[-2], {"type": "translation", "text": "فين المحطة ديال التران؟", "target": "ary"})
         self.assertEqual(browser.messages[-1], {"type": "error", "code": "SPEECH_UNAVAILABLE"})
 
     @patch("api.conversation._transcribe")
@@ -166,6 +164,31 @@ class ConversationTests(unittest.TestCase):
         self.assertIn("include_language_detection=true", connect.call_args.args[0])
         self.assertNotIn("language_code=", connect.call_args.args[0])
 
+    @patch("api.conversation.connect")
+    def test_english_hindi_detection_avoids_hints_and_checks_the_selected_pair(self, connect: MagicMock) -> None:
+        upstream = connect.return_value.__enter__.return_value
+        for text, code, detected in (
+            ("I would like two cups of tea, please.", "eng", "en"),
+            ("मुझे दो कप चाय चाहिए।", "hin", "hi"),
+            ("Me gustaría un té.", "spa", ""),
+        ):
+            with self.subTest(code=code), patch.dict("os.environ", {"ELEVENLABS_API_KEY": "mock-speech"}):
+                upstream.recv.side_effect = [
+                    provider_message("session_started"), TimeoutError(),
+                    provider_message("committed_transcript", text=text),
+                    provider_message("committed_transcript_with_timestamps", text=text, language_code=code),
+                ]
+                browser = BrowserTurn([b"\x01\x02" * 400, "finish"])
+                if detected:
+                    self.assertEqual(_transcribe(browser, "en", "hi"), (text, detected))
+                else:
+                    with self.assertRaisesRegex(TurnError, "LANGUAGE_UNDETECTED"):
+                        _transcribe(browser, "en", "hi")
+                url = connect.call_args.args[0]
+                self.assertIn("include_language_detection=true", url)
+                self.assertNotIn("language_code=", url)
+                self.assertNotIn("secondary_languages=", url)
+
     @patch("api.conversation._transcribe")
     @patch("api.conversation._translate", return_value="test translation")
     @patch("api.conversation._speech", return_value=b"ID3")
@@ -175,6 +198,8 @@ class ConversationTests(unittest.TestCase):
         for mine, other, reply, spoken, target in (
             ("en", "auto", "", "es", "en"),
             ("en", "auto", "es", "en", "es"),
+            ("en", "hi", "", "en", "hi"),
+            ("en", "hi", "", "hi", "en"),
             ("kn", "hi", "", "hi", "kn"),
             ("hi", "es", "", "hi", "es"),
         ):
