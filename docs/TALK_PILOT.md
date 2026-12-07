@@ -152,7 +152,37 @@ at a time per instance.
   signed access checks, and the Kannada reader audio probe. Physical iPhone
   testing remains pending.
 
+## Automatic turn routing
+
+- Version `2026-12-07.5` replaces the two speaker controls with one bounded
+  listening session and adds Kannada and Hindi. In automatic mode, the
+  last detected other language becomes the reply language. Selecting a
+  language in advance lets the tester speak first. Kannada speech output
+  uses a model that supports Kannada with the assigned pilot voice.
+- Source `a790058`, Cloud Build `738e07f8-d3bb-4840-943b-e0fe4145c381`,
+  image `gcr.io/villagelensai/vlens-pi-c-test:a790058`, digest
+  `sha256:7a5943795eed100b95b6845fa416d271939e2d405aebfe97c82f33da03cb1fd3`.
+- Local checks passed 139 Python tests, 18 JavaScript tests, syntax and
+  compilation checks, and `git diff --check`.
+- Staging candidate `vlens-pi-c-test-00043-kub` passed a Chrome test in which
+  one Start tap handled Spanish to English followed by English to the
+  detected Spanish, with replay audio after each turn. Separate synthetic
+  checks passed for Kannada and Hindi to English, and for both directions
+  between Kannada and Hindi. The temporary tag was removed.
+- Production revision `vlens-a-00097-2lp` receives 100 percent of traffic
+  with the approved runtime configuration and instance limits. The public
+  checks passed for Kannada and Hindi speech to English, signed enrollment,
+  and Kannada reader audio. Physical iPhone testing remains pending.
+
 ## Rollback
+
+For a regression in automatic Talk, restore version `2026-12-07.4`.
+
+```sh
+gcloud run services update-traffic vlens-a \
+  --project villagelensai --region us-central1 \
+  --to-revisions vlens-a-00096-mbk=100
+```
 
 For an enrollment regression, restore version `2026-12-07.3`.
 
