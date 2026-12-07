@@ -24,11 +24,11 @@ valid for photos. Set the following on the server.
 
 | Setting | Value |
 | --- | --- |
-| \`VILLAGELENS_TALK_ENABLED\` | \`1\` |
-| \`ELEVENLABS_API_KEY\` | Reference an approved Google Secret Manager secret |
-| \`OPENAI_API_KEY\` | Reuse the existing server-side Secret Manager reference |
-| \`NN_VOICE\` | A3 outgoing voice, “NN (Cloned)”. Use a Secret Manager reference. |
-| \`AKUL_VOICE\` | A6 outgoing voice, “Akul (Cloned Nov 2025)”. Use a Secret Manager reference. |
+| `VILLAGELENS_TALK_ENABLED` | `1` |
+| `ELEVENLABS_API_KEY` | `villagelens-talk-elevenlabs:1` |
+| `OPENAI_API_KEY` | Existing `villagelens-openai-api-key:1` reference |
+| `NN_VOICE` | `villagelens-talk-nn-voice:1`, A3 outgoing voice “NN (Cloned)” |
+| `AKUL_VOICE` | `villagelens-talk-akul-voice:1`, A6 outgoing voice “Akul (Cloned Nov 2025)” |
 
 Incoming speech translated into English uses a neutral provider voice. Talk
 selects the outgoing voice from the signed enrollment cookie. Voice IDs and
@@ -42,17 +42,45 @@ the provider's Arabic language code, with a Darija instruction for translation.
 Verify recognition and pronunciation with a native speaker.
 
 Keep the existing Cloud Run instance limits. The server admits one Talk turn
-at a time per instance. Record the source and image digest, revisions, and
-physical iPhone Safari results for both directions before expanding the pilot.
-For rollback, route traffic back to the current photo-reader revision or
-remove the Talk enable flag.
+at a time per instance.
+
+## Rollout and validation
+
+- Version `2026-12-06.4`, source `ba3ecc8`, Cloud Build
+  `7a8c2fcd-6f98-4431-bfdd-3cc011a8e289`.
+- Image `gcr.io/villagelensai/vlens-pi-c-test:ba3ecc8`, digest
+  `sha256:e12047395876b38a9b1d511d5a34100ba1d981510a9c834156f1224df08eeef4`.
+- In project `villagelensai`, region `us-central1`, staging candidate
+  `vlens-pi-c-test-00033-kic` passed the tagged smoke test. The tag was
+  removed and `vlens-pi-c-test-00030-meb` retained all default staging traffic.
+  Production revision `vlens-a-00092-7mr` receives 100 percent of traffic.
+- Production retained the existing runtime account, minimum zero, maximum
+  one, concurrency eight, 3,600-second timeout, and existing environment.
+  Talk adds its enable flag and three version-pinned secret references.
+- Local checks passed 136 Python tests, 14 JavaScript tests, syntax and
+  compilation checks, and `git diff --check`.
+- Public verification exercised signed A3 and A6 enrollment, A7 ineligibility,
+  reader assets, and Kannada reader MP3. Live synthetic speech returned
+  translations and MP3 in both directions for Spanish, European Portuguese,
+  and Darija, and from English to French. The Darija probe used an Arabic
+  system voice reading a Darija phrase. Native Darija recognition and
+  pronunciation, physical iPhone microphone and playback, and public camera
+  capture still need field verification.
+
+## Rollback
+
+```sh
+gcloud run services update-traffic vlens-a \
+  --project villagelensai --region us-central1 \
+  --to-revisions vlens-a-00091-s7q=100
+```
 
 ## Local checks
 
-\`\`\`sh
+```sh
 .venv/bin/python -m unittest discover -s tests
 node --test tests/test_photo_reader.js tests/test_talk.js
-\`\`\`
+```
 
 The tests simulate the two speech-provider calls, the text translator, and
 the phone microphone. Live credentials, network performance, and audible

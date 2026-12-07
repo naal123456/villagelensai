@@ -67,6 +67,9 @@ VillageLensAI has become a practical multilingual reading and learning tool:
   playback fails. See `docs/READER_FOLLOWUP_20261206.md`.
 - Version `2026-12-06.3` improves Safari audio activation and uses saved
   meanings for identified Tifinagh rows. See `docs/SAFARI_TIFINAGH_20261206.md`.
+- Version `2026-12-06.4` adds Talk for signed A3 and A6 enrollments in the
+  English reader. Talk uses the configured participant voice for outgoing
+  translations. See `docs/TALK_PILOT.md`.
 - Imported WhatsApp screenshots and saved document photographs use the same
   retained OCR, inference, language, audio, gallery, and question pipeline as
   camera captures.
@@ -79,19 +82,19 @@ school learning are valuable extensions, not replacements for that mission.
 
 - Repository: `https://github.com/naal123456/villagelensai`
 - Branch: `main`
-- Current source commit: `5572c70`
-- Application version: `2026-12-06.3`
+- Current source commit: `ba3ecc8`
+- Application version: `2026-12-06.4`
 - Cloud project/service/region: `villagelensai` / `vlens-a` / `us-central1`
-- Live revision: `vlens-a-00091-s7q`, 100 percent traffic
-- Image: `gcr.io/villagelensai/vlens-pi-c-test:5572c70`
+- Live revision: `vlens-a-00092-7mr`, 100 percent traffic
+- Image: `gcr.io/villagelensai/vlens-pi-c-test:ba3ecc8`
 - Container digest:
-  `sha256:6e06cb53075a01835fa35306fe35aa107fd7da8c1caa2b04a4ea238c4fc07f7b`
-- Cloud Build: `83adb3cb-d326-4b90-be5f-5bc4b75940b9`
-- Public health rechecked 2026-12-06: HTTP 200, access gate enabled, no missing
-  OCR models, version `2026-12-06.3`, and stage 4 manual
-- Last full local validation: 130 Python tests, ten JavaScript tests, and
+  `sha256:e12047395876b38a9b1d511d5a34100ba1d981510a9c834156f1224df08eeef4`
+- Cloud Build: `7a8c2fcd-6f98-4431-bfdd-3cc011a8e289`
+- Public health rechecked 2026-12-07: HTTP 200, access gate enabled, no missing
+  OCR models, version `2026-12-06.4`, and stage 4 manual
+- Last full local validation: 136 Python tests, 14 JavaScript tests, and
   compilation and formatting checks
-- Rollback: route traffic to `vlens-a-00090-q9x` (`2026-12-06.2`)
+- Rollback: route traffic to `vlens-a-00091-s7q` (`2026-12-06.3`)
 
 Physical iPhone Safari testing of the public camera and Kannada-audio paths
 remains pending for this version.
