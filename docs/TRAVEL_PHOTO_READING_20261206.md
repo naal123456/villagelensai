@@ -1,4 +1,4 @@
-# Travel photo reading candidate
+# Travel photo reading
 
 Owner field feedback on December 6 confirmed that the mobile gallery fixes were
 working well. In Akihabara, the owner used VillageLens to understand Japanese
@@ -6,7 +6,7 @@ product backs before making purchases. The owner also read Chinese text at
 Hong Kong airport. The report does not establish which spoken Chinese variety
 would be appropriate for that text.
 
-## Candidate behavior
+## Reader behavior
 
 In `/a/` English mode, **New photo language** defaults to **Auto** and also
 offers Spanish, Catalan, Portuguese, Arabic, and French. The chosen option stays
@@ -58,16 +58,39 @@ request. Browser logic tests exercise source pronunciation routing and play the
 English translation after the source phrase with mocked speech. These checks
 keep provider calls and storage outside local validation.
 
-## Deployment checkpoint
+## Cloud Run rollout
 
-Candidate version `2026-12-06.1` is local. The prior production release is
-`2026-10-06.1` on revision `vlens-a-00166-tav`. The existing Cloud Run limits
-for a subsequent candidate are minimum zero, maximum one, concurrency eight,
-and a 3,600-second timeout. The candidate uses the existing server-side
-credentials and providers for the photo reader.
+- Version `2026-12-06.1`, source commit `3ee51a1`.
+- Project `villagelensai`, region `us-central1`.
+- Cloud Build `147fef6f-d03d-4472-8f5d-f1c677439ce7` succeeded.
+- Image `gcr.io/villagelensai/vlens-pi-c-test:3ee51a1` with immutable digest
+  `sha256:b50b4a3e2101af3eee529593c8f455e2ed3ea53b32da246da5c0b324c23a14c0`.
+- Staging serves 100 percent of traffic from `vlens-pi-c-test-00024-xil`.
+  The authenticated reader recognized the expected phrase in each of the five
+  public sign fixtures and reported the expected source locale. Catalan, French,
+  Arabic, and Kannada returned MP3 audio. The temporary candidate tag was removed.
+- Production serves 100 percent of traffic from `vlens-a-00089-sw7`.
+  The public `/health` returned version `2026-12-06.1`, zero missing models,
+  access gate enabled, and manual stage four. Unauthenticated `/a/` returned
+  HTTP 302. The authenticated reader served the new photo controls, and live
+  Spanish, Catalan, Portuguese, Arabic, and French phrases produced the
+  expected English meanings. Error-level revision logs were empty during the checks.
+- Both services retain minimum zero instances, maximum one instance,
+  concurrency eight, a 3,600-second timeout, and their existing runtime
+  identity and provider configuration. Staging has no translation credential,
+  so live English translation was verified on production. Local verification
+  passed 129 Python tests, two JavaScript tests, and static checks.
 
-Before promotion, record the serving revisions and immutable image digest.
-Verify the sample photos on the candidate and check a new camera capture
-and Kannada audio on physical iPhone Safari at the public URL. If production
-is promoted from the recorded prior revision, rollback is to route traffic
-back to `vlens-a-00166-tav`.
+Physical iPhone Safari confirmation at the public URL remains pending for
+camera capture and Kannada audio.
+
+## Rollback
+
+```sh
+gcloud run services update-traffic vlens-a \
+  --project villagelensai --region us-central1 \
+  --to-revisions vlens-a-00166-tav=100
+gcloud run services update-traffic vlens-pi-c-test \
+  --project villagelensai --region us-central1 \
+  --to-revisions vlens-pi-c-test-00021-zuq=100
+```

@@ -58,6 +58,10 @@ VillageLensAI has become a practical multilingual reading and learning tool:
   identity, cloud OCR replacement even when empty, and one phone-to-server bulk
   processing request. See
   `docs/MOBILE_GALLERY_RELIABILITY_DEPLOYMENT_20261006.md`.
+- On 2026-12-06, the owner confirmed the mobile gallery fixes and reported
+  using VillageLens to read Japanese product labels in Akihabara. The travel
+  photo reader adds Spanish, Catalan, Portuguese, Arabic, and French source
+  options for the upcoming trip. See `docs/TRAVEL_PHOTO_READING_20261206.md`.
 - Imported WhatsApp screenshots and saved document photographs use the same
   retained OCR, inference, language, audio, gallery, and question pipeline as
   camera captures.
@@ -70,21 +74,22 @@ school learning are valuable extensions, not replacements for that mission.
 
 - Repository: `https://github.com/naal123456/villagelensai`
 - Branch: `main`
-- Current source commit: `57387f1`
-- Application version: `2026-10-06.1`
+- Current source commit: `3ee51a1`
+- Application version: `2026-12-06.1`
 - Cloud project/service/region: `villagelensai` / `vlens-a` / `us-central1`
-- Live revision: `vlens-a-00166-tav`, 100 percent traffic
-- Image: `gcr.io/villagelensai/vlens-pi-c-test:57387f1`
+- Live revision: `vlens-a-00089-sw7`, 100 percent traffic
+- Image: `gcr.io/villagelensai/vlens-pi-c-test:3ee51a1`
 - Container digest:
-  `sha256:afd4be15d8667756a3712eda0ec5b61bd4451012e733857a8dc680cfb4ab546e`
-- Cloud Build: `33c02a96-d1ed-4ec3-8ab4-9fb2ca4d7231`
-- Public health rechecked 2026-10-06: HTTP 200, access gate enabled, no missing
-  OCR models, version `2026-10-06.1`, and stage 4 manual
-- Last full local validation: 125/125 tests plus Python compilation, embedded
-  JavaScript parsing, and `git diff --check`
-- Rollback: route traffic to `vlens-a-00087-s9f` (`2026-09-26.1`)
+  `sha256:b50b4a3e2101af3eee529593c8f455e2ed3ea53b32da246da5c0b324c23a14c0`
+- Cloud Build: `147fef6f-d03d-4472-8f5d-f1c677439ce7`
+- Public health rechecked 2026-12-06: HTTP 200, access gate enabled, no missing
+  OCR models, version `2026-12-06.1`, and stage 4 manual
+- Last full local validation: 129 Python tests, two JavaScript tests, and
+  compilation and formatting checks
+- Rollback: route traffic to `vlens-a-00166-tav` (`2026-10-06.1`)
 
-Documentation-only commits after `57387f1` do not require another deployment.
+Physical iPhone Safari testing of the public camera and Kannada-audio paths
+remains pending for this version.
 
 ## Current interface and processing behavior
 
