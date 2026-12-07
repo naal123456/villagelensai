@@ -62,6 +62,9 @@ VillageLensAI has become a practical multilingual reading and learning tool:
   using VillageLens to read Japanese product labels in Akihabara. The travel
   photo reader adds Spanish, Catalan, Portuguese, Arabic, and French source
   options for the upcoming trip. See `docs/TRAVEL_PHOTO_READING_20261206.md`.
+- The `2026-12-06.2` follow-up clears prior-answer and translation state,
+  localizes Home Screen guidance, and keeps the explanation visible when
+  playback fails. See `docs/READER_FOLLOWUP_20261206.md`.
 - Imported WhatsApp screenshots and saved document photographs use the same
   retained OCR, inference, language, audio, gallery, and question pipeline as
   camera captures.
@@ -74,19 +77,19 @@ school learning are valuable extensions, not replacements for that mission.
 
 - Repository: `https://github.com/naal123456/villagelensai`
 - Branch: `main`
-- Current source commit: `3ee51a1`
-- Application version: `2026-12-06.1`
+- Current source commit: `3f4132c`
+- Application version: `2026-12-06.2`
 - Cloud project/service/region: `villagelensai` / `vlens-a` / `us-central1`
-- Live revision: `vlens-a-00089-sw7`, 100 percent traffic
-- Image: `gcr.io/villagelensai/vlens-pi-c-test:3ee51a1`
+- Live revision: `vlens-a-00090-q9x`, 100 percent traffic
+- Image: `gcr.io/villagelensai/vlens-pi-c-test:3f4132c`
 - Container digest:
-  `sha256:b50b4a3e2101af3eee529593c8f455e2ed3ea53b32da246da5c0b324c23a14c0`
-- Cloud Build: `147fef6f-d03d-4472-8f5d-f1c677439ce7`
+  `sha256:fc4d891badf1bdd7d6ff07a221dabf83deac92e474c92db5bea270a3325634c8`
+- Cloud Build: `9ddd083c-1c57-4913-ade1-50742bc14b04`
 - Public health rechecked 2026-12-06: HTTP 200, access gate enabled, no missing
-  OCR models, version `2026-12-06.1`, and stage 4 manual
-- Last full local validation: 129 Python tests, two JavaScript tests, and
+  OCR models, version `2026-12-06.2`, and stage 4 manual
+- Last full local validation: 130 Python tests, seven JavaScript tests, and
   compilation and formatting checks
-- Rollback: route traffic to `vlens-a-00166-tav` (`2026-10-06.1`)
+- Rollback: route traffic to `vlens-a-00089-sw7` (`2026-12-06.1`)
 
 Physical iPhone Safari testing of the public camera and Kannada-audio paths
 remains pending for this version.
