@@ -167,7 +167,35 @@ at a time per instance.
   checks passed for Kannada and Hindi speech to English, signed enrollment,
   and Kannada reader audio. Physical iPhone testing remains pending.
 
+## Regular sign-in and neutral voice
+
+- Version `2026-12-07.6` opens Live Talk to A1 through A10 through the
+  existing access gate. The dialog opens the listening controls directly.
+  Both translation directions use the app’s neutral voice.
+- Source `c2fda6e`, Cloud Build `8993abe8-17ee-466e-b25e-feeef3e7b643`,
+  image `gcr.io/villagelensai/vlens-pi-c-test:c2fda6e`, digest
+  `sha256:9bb3335e42a769b1090b2bff4b53e71339269e6873e6119ae61c33bc0d500ff5`.
+- Staging candidate `vlens-pi-c-test-00045-wef` passed a fresh A7 regular
+  sign-in and the Spanish ↔ English Chrome exchange with neutral audio.
+  The temporary tag was removed. Production revision `vlens-a-00098-9h8`
+  receives 100 percent of traffic with the approved runtime and limits.
+- Local checks passed 139 Python tests, 16 JavaScript tests, syntax and
+  compilation checks, and `git diff --check`. Chrome at a 320-pixel
+  viewport verified the listening controls for normal A1, A7, and A10
+  sessions.
+- Public checks confirmed regular sign-in for all ten testers, Hindi to
+  English and English to Kannada audio, and the Kannada photo reader audio
+  endpoint. Physical iPhone testing of this revision remains pending.
+
 ## Rollback
+
+For a regression in regular reader access, restore version `2026-12-07.5`.
+
+```sh
+gcloud run services update-traffic vlens-a \
+  --project villagelensai --region us-central1 \
+  --to-revisions vlens-a-00097-2lp=100
+```
 
 For a regression in automatic Talk, restore version `2026-12-07.4`.
 

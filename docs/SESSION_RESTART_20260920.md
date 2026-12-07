@@ -67,12 +67,11 @@ VillageLensAI has become a practical multilingual reading and learning tool:
   playback fails. See `docs/READER_FOLLOWUP_20261206.md`.
 - Version `2026-12-06.3` improves Safari audio activation and uses saved
   meanings for identified Tifinagh rows. See `docs/SAFARI_TIFINAGH_20261206.md`.
-- Live Talk sits immediately after the photo question mic. In version
-  `2026-12-07.5`, one Start listening tap handles both directions by
-  detecting the spoken language. Kannada and Hindi are available for both
-  speakers. Signed links open Live Talk in the current browser. The pilot
-  is assigned to A3 and A6 (Akul). A7 (Rupa) uses the photo reader. See
-  `docs/TALK_PILOT.md`.
+- Live Talk sits immediately after the photo question mic. Version
+  `2026-12-07.6` makes it available to A1 through A10 through ordinary
+  reader sign-in. One Start listening tap handles both directions by
+  detecting the spoken language. The app reads translations in a neutral
+  voice. See `docs/TALK_PILOT.md`.
 - Imported WhatsApp screenshots and saved document photographs use the same
   retained OCR, inference, language, audio, gallery, and question pipeline as
   camera captures.
@@ -85,19 +84,19 @@ school learning are valuable extensions, not replacements for that mission.
 
 - Repository: `https://github.com/naal123456/villagelensai`
 - Branch: `main`
-- Current source commit: `a790058`
-- Application version: `2026-12-07.5`
+- Current source commit: `c2fda6e`
+- Application version: `2026-12-07.6`
 - Cloud project/service/region: `villagelensai` / `vlens-a` / `us-central1`
-- Live revision: `vlens-a-00097-2lp`, 100 percent traffic
-- Image: `gcr.io/villagelensai/vlens-pi-c-test:a790058`
+- Live revision: `vlens-a-00098-9h8`, 100 percent traffic
+- Image: `gcr.io/villagelensai/vlens-pi-c-test:c2fda6e`
 - Container digest:
-  `sha256:7a5943795eed100b95b6845fa416d271939e2d405aebfe97c82f33da03cb1fd3`
-- Cloud Build: `738e07f8-d3bb-4840-943b-e0fe4145c381`
+  `sha256:9bb3335e42a769b1090b2bff4b53e71339269e6873e6119ae61c33bc0d500ff5`
+- Cloud Build: `8993abe8-17ee-466e-b25e-feeef3e7b643`
 - Public health rechecked 2026-12-07: HTTP 200, access gate enabled, no missing
-  OCR models, version `2026-12-07.5`, and stage 4 manual
-- Last full local validation: 139 Python tests, 18 JavaScript tests,
-  compilation, and formatting checks
-- Rollback: route traffic to `vlens-a-00096-mbk` (`2026-12-07.4`)
+  OCR models, version `2026-12-07.6`, and stage 4 manual
+- Last full local validation: 139 Python tests, 16 JavaScript tests,
+  compilation, formatting, and Chrome normal sign-in checks
+- Rollback: route traffic to `vlens-a-00097-2lp` (`2026-12-07.5`)
 
 Physical iPhone Safari testing of the public camera and Kannada-audio paths
 remains pending for this version.
