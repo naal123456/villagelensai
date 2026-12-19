@@ -54,8 +54,8 @@
     #gallery-tools[hidden] { display: none; }
     #gallery-tools select { min-width: 0; min-height: 38px; border: 2px solid #52606d; border-radius: 8px;
       padding: 2px 5px; background: #26323b; color: white; font-size: .85rem; }
-    #photo-language-label { margin: 4px auto 0; color: #c7d1da; font-size: .85rem; }
-    #photo-language { min-height: 44px; margin-left: 4px; padding: 4px 8px; border: 1px solid #52606d;
+    #photo-language-label, #analysis-mode-label { margin: 4px auto 0; color: #c7d1da; font-size: .85rem; }
+    #photo-language, #analysis-mode { min-height: 44px; margin-left: 4px; padding: 4px 8px; border: 1px solid #52606d;
       border-radius: 8px; background: #26323b; color: white; font: inherit; }
     #talk-open { padding: 3px; background: #174b5f; border-color: #62d7ff;
       font-size: .85rem; font-weight: 750; line-height: 1.1; }
@@ -206,7 +206,7 @@
         <span class="bar" id="quality-1"></span><span class="bar" id="quality-2"></span>
         <span class="bar" id="quality-3"></span><button class="bar" id="quality-4" aria-label="Request strongest reading" data-tip="Request strongest reading"></button>
         <span id="quality-timer">—</span>
-        <span id="app-version" aria-label="Tester and app version">v2026-12-07.7</span>
+        <span id="app-version" aria-label="Tester and app version">v2026-12-19.1</span>
       </div>
       <p id="mic-status" role="status" aria-live="assertive" hidden></p>
       <label id="photo-language-label" hidden>New photo language
@@ -217,6 +217,13 @@
           <option value="pt-PT">Portuguese</option>
           <option value="ar-XA">Arabic</option>
           <option value="fr-FR">French</option>
+        </select>
+      </label>
+      <label id="analysis-mode-label"><span id="analysis-mode-title">Analysis mode</span>
+        <select id="analysis-mode">
+          <option value="instant">Instant</option>
+          <option value="think">Think</option>
+          <option value="advanced">Advanced</option>
         </select>
       </label>
     </section>
@@ -357,7 +364,7 @@
     </dl>
     <button id="talk-replay" type="button" hidden>Replay translation</button>
   </dialog>
-  <script src="/a/talk.js?v=2026-12-07.7"></script>
+  <script src="/a/talk.js?v=2026-12-09.1"></script>
   <script>
     const $ = id => document.getElementById(id);
     const initialParameters=new URLSearchParams(location.search);
@@ -497,6 +504,12 @@
     $('app-version').textContent=`${(testerId||'UN').toUpperCase()} · ${englishMode?'EN':'ಕ'} · v${appVersion}`;
     try { localStorage.setItem('villagelens.output_language.v1',outputLanguage); } catch (_) {}
     $('photo-language-label').hidden=!englishMode;
+    const analysisMode=$('analysis-mode'), photoAnalyses=new WeakMap();
+    let activePhotoAnalysis=null;
+    if (!englishMode) {
+      $('analysis-mode-title').textContent='ವಿಶ್ಲೇಷಣಾ ವಿಧಾನ';
+      ['ತಕ್ಷಣ','ಚಿಂತನೆ','ಸುಧಾರಿತ'].forEach((name,index)=>{ analysisMode.options[index].textContent=name; });
+    }
     try {
       const saved=localStorage.getItem(photoLanguageKey);
       if (Array.from(photoLanguage.options).some(option=>option.value===saved)) photoLanguage.value=saved;
@@ -801,6 +814,7 @@
       playbackGeneration++; readingGeneration++; stopSpeechOnly();
       if (!keepControl) lastSpokenSourceLanguage='';
       if (activeTranslationController) { activeTranslationController.abort(); activeTranslationController=null; }
+      if (activePhotoAnalysis) { activePhotoAnalysis.abort(); activePhotoAnalysis=null; }
       if (!micStatus.hidden) status.textContent='';
       micStatus.hidden=true; micStatus.textContent=''; delete micStatus.dataset.state;
       current.textContent=''; conversation.hidden=true;
@@ -1170,15 +1184,55 @@
           !(item.retained||item.result&&item.result.retained)) return false;
       await startCloudReaders(item); return hasContext();
     }
-    async function explainGlobal() {
+    async function loadModeExplanation(mode) {
+      const item=gallery[galleryIndex];
+      if (!item) return null;
+      const key=`${outputLanguage}:${mode}`;
+      let cached=photoAnalyses.get(item);
+      if (cached?.has(key)) return cached.get(key);
+      const controller=new AbortController();
+      activePhotoAnalysis=controller;
+      status.textContent=englishMode?'Preparing the explanation…':'ವಿವರಣೆ ಸಿದ್ಧವಾಗುತ್ತಿದೆ…';
+      try {
+        const retained=/^[0-9a-f]{32}$/.test(item.id)&&(item.retained||item.result?.retained);
+        let path=`/api/read/analysis/${mode}`, body;
+        if (retained) {
+          path=`/api/captures/${item.id}/analysis/${mode}`;
+        } else {
+          const source=await fetch(item.image_url,{signal:controller.signal});
+          if (!source.ok) throw new Error('IMAGE_UNAVAILABLE');
+          body=await source.blob();
+        }
+        const response=await fetch(path,{
+          method:'POST', body, signal:controller.signal,
+          headers:testerHeaders(body?{'Content-Type':body.type||'image/jpeg'}:{}),
+        });
+        if (response.status===404) throw new Error('ANALYSIS_MODE_UNAVAILABLE');
+        if (!response.ok) throw new Error('PHOTO_ANALYSIS_UNAVAILABLE');
+        const value=await response.json();
+        if (value.analysis_mode!==mode) throw new Error('PHOTO_ANALYSIS_UNAVAILABLE');
+        if (!cached) { cached=new Map(); photoAnalyses.set(item,cached); }
+        cached.set(key,value);
+        return value;
+      } finally {
+        if (activePhotoAnalysis===controller) activePhotoAnalysis=null;
+      }
+    }
+    async function explainGlobal(analysis='instant') {
       if (!startAction('infer-global')) return;
       const generation=playbackGeneration, began=Date.now();
       try {
-        await ensureContext();
+        let explanation;
+        if (analysis==='instant') {
+          await ensureContext();
+          explanation=result;
+        } else {
+          explanation=await loadModeExplanation(analysis);
+        }
         if (generation!==playbackGeneration||activeControl!=='infer-global') return;
-        const sections=result?.spoken_sections||[];
-        const fallback=result&&(result.detailed_spoken_kn||result.brief_spoken_kn||result.summary_kn);
-        const introduction=result&&(result.brief_spoken_kn||result.what_is_it_kn||'');
+        const sections=explanation?.spoken_sections||[];
+        const fallback=explanation&&(explanation.detailed_spoken_kn||explanation.brief_spoken_kn||explanation.summary_kn);
+        const introduction=explanation&&(explanation.brief_spoken_kn||explanation.what_is_it_kn||'');
         const reading=sections.length?[
           ...(introduction?[{text_kn:introduction}]:[]),
           ...sections.filter(section=>section.text_kn&&!introduction?.includes(section.text_kn)),
@@ -1201,6 +1255,12 @@
           }
         }
         track('infer',true,Date.now()-began);
+      } catch (error) {
+        if (generation!==playbackGeneration||activeControl!=='infer-global') return;
+        status.textContent=error.message==='ANALYSIS_MODE_UNAVAILABLE'?
+          (englishMode?'This analysis mode isn’t available on this server yet.':'ಈ ವಿಶ್ಲೇಷಣಾ ವಿಧಾನ ಸರ್ವರ್‌ನಲ್ಲಿ ಇನ್ನೂ ಲಭ್ಯವಿಲ್ಲ.'):
+          (englishMode?'Could not prepare this explanation. Try again.':'ವಿವರಣೆ ಸಿದ್ಧವಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.');
+        track('infer',false,Date.now()-began);
       } finally {
         if (generation===playbackGeneration) finishAction('infer-global');
       }
@@ -2741,7 +2801,9 @@
     $('quality-4').onclick=requestStrongestReading;
     $('play-words').onclick=()=>result&&play(readingWords(),'play-words','word');
     $('play-sentences').onclick=()=>result&&play(readingLines(),'play-sentences','line');
-    $('select-object').onclick=chooseObjectMode; $('infer-global').onclick=explainGlobal; $('ask').onclick=askImageQuestion; $('stop').onclick=()=>stop();
+    $('select-object').onclick=chooseObjectMode; $('infer-global').onclick=()=>explainGlobal(analysisMode.value);
+    analysisMode.onchange=()=>{ if (activeControl==='infer-global') stop(); };
+    $('ask').onclick=askImageQuestion; $('stop').onclick=()=>stop();
     $('previous').onclick=()=>{ if ($('welcome').hidden) moveGallery(-1); else { const indices=filteredGalleryIndices(); showGallery(indices.length?indices[indices.length-1]:gallery.length-1); } };
     $('next').onclick=()=>{ if ($('welcome').hidden) moveGallery(1); else { const indices=filteredGalleryIndices(); showGallery(indices.length?indices[0]:0); } };
     galleryFilter.onchange=()=>{ populateCaptureJump(); const first=filteredGalleryIndices()[0]; if (first!==undefined) showGallery(first); };

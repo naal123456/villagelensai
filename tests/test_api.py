@@ -64,11 +64,12 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b'id="mode-translate"', response.data)
         self.assertIn(b'id="select-object"', response.data)
         self.assertIn(b'id="infer-global"', response.data)
+        self.assertIn(b'id="analysis-mode"', response.data)
         self.assertIn(b'id="ask"', response.data)
         self.assertIn(b'id="quality-4" aria-label="Request strongest reading"', response.data)
         self.assertIn(b'id="owner-badge"', response.data)
         self.assertIn(b'id="app-version"', response.data)
-        self.assertIn(b'v2026-12-07.7', response.data)
+        self.assertIn(b'v2026-12-19.1', response.data)
         self.assertNotIn(b'user-scalable=no', response.data)
         self.assertNotIn(b'maximum-scale=1', response.data)
         self.assertIn(b"const appVersion=$('app-version').textContent.replace(/^v/,'')", response.data)
@@ -334,15 +335,16 @@ class ApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["reader_models"], {
-            "stage_2": "gpt-5.6-luna",
-            "stage_3": "gpt-5.6-terra",
-            "stage_4": "gpt-5.6-sol",
+            "stage_2": "gpt-6-luna",
+            "stage_3": "gpt-6-luna",
+            "stage_4": "gpt-6.2-sol",
         })
         self.assertEqual(response.get_json()["stage_4"], "manual")
-        self.assertEqual(response.get_json()["app_version"], "2026-12-07.7")
+        self.assertEqual(response.get_json()["translation_model"], "gpt-6-luna")
+        self.assertEqual(response.get_json()["app_version"], "2026-12-19.1")
         page = self.client.get("/a/?tester=a3")
         self.addCleanup(page.close)
-        self.assertIn(b'v2026-12-07.7', page.data)
+        self.assertIn(b'v2026-12-19.1', page.data)
 
     def test_old_sol_and_astra_evidence_is_not_current(self) -> None:
         self.assertTrue(_current_reader_stage({
@@ -361,7 +363,7 @@ class ApiTests(unittest.TestCase):
             "analysis_version": "astra-review-v2",
         }, 4))
         self.assertTrue(_current_reader_stage({
-            "reader": "vision_language", "model": "gpt-5.6-luna",
+            "reader": "vision_language", "model": "gpt-6-luna",
             "analysis_version": "luna-compact-v1",
         }, 2))
 
@@ -470,7 +472,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(value["start_url"], "/a/")
         self.assertEqual(value["display"], "standalone")
         self.assertEqual(value["share_target"]["action"], "/a/share-target")
-        self.assertIn(b"const APP_VERSION = '2026-12-07.7'", worker.data)
+        self.assertIn(b"const APP_VERSION = '2026-12-19.1'", worker.data)
         self.assertEqual(value["share_target"]["params"]["files"][0]["name"], "image")
         self.assertEqual(worker.status_code, 200)
         self.assertEqual(manifest.headers["Cache-Control"], "no-cache, max-age=0")
@@ -684,9 +686,9 @@ class ApiTests(unittest.TestCase):
 
         self.assertEqual(value["translation_kn"], "ಸ್ಟಾರ್ಟರ್")
         request_payload = provider.call_args.kwargs["json"]
-        self.assertEqual(request_payload["model"], "gpt-5-mini")
+        self.assertEqual(request_payload["model"], "gpt-6-luna")
         self.assertFalse(request_payload["store"])
-        self.assertEqual(request_payload["reasoning"]["effort"], "minimal")
+        self.assertEqual(request_payload["reasoning"]["effort"], "none")
         self.assertNotIn("input_image", str(request_payload))
 
     @patch("api.app.requests.post")
@@ -696,7 +698,7 @@ class ApiTests(unittest.TestCase):
             "type": "output_text", "text": json.dumps({"translated": ["ಕನ್ನಡ"] * 12}),
         }]}]}
         source = {
-            "stage": 3, "reader": "vision_language", "model": "gpt-5.6-terra",
+            "stage": 3, "reader": "vision_language", "model": "gpt-6-luna",
             "analysis_version": "terra-ocr-grounded-v4", "output_language": "en",
             "image_size": {"width": 1000, "height": 800},
             "scene_type": "package", "what_is_it_kn": "A package.",
@@ -728,11 +730,11 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(value["primary_text"]["box"], source["primary_text"]["box"])
         self.assertTrue(value["quality_validated"])
         request_payload = provider.call_args.kwargs["json"]
-        self.assertEqual(request_payload["model"], "gpt-5-mini")
+        self.assertEqual(request_payload["model"], "gpt-6-luna")
         self.assertNotIn("input_image", str(request_payload))
 
     @patch("api.app._openai_translate", return_value={
-        "translation_kn": "ವಿದ್ಯುತ್ ಸ್ವಿಚ್", "model": "gpt-5-mini",
+        "translation_kn": "ವಿದ್ಯುತ್ ಸ್ವಿಚ್", "model": "gpt-6-luna",
     })
     def test_translation_endpoint_contract(self, translate: object) -> None:
         response = self.client.post("/api/translate", json={"text": " power   switch "})
@@ -745,8 +747,43 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(no_english.get_json()["error"], "TRANSLATION_LANGUAGE_UNSUPPORTED")
         self.assertEqual(too_long.get_json()["error"], "TRANSLATION_TEXT_TOO_LONG")
 
+    @patch("api.app.requests.post")
+    def test_translation_budget_grows_with_passage_length(self, provider: MagicMock) -> None:
+        output = "ದಿನನಿತ್ಯದ ಸೂಚನೆಗಳನ್ನು ದಯವಿಟ್ಟು ಗಮನಿಸಿ."
+        body = {"output": [{"content": [{"type": "output_text", "text": json.dumps({"translation_kn": output})}]}]}
+        provider.return_value.status_code = 200
+        provider.return_value.json.return_value = body
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}):
+            short = self.client.post("/api/translate", json={"text": "Please note the instructions."})
+            long = self.client.post("/api/translate", json={"text": "Word " * 99})
+
+        self.assertEqual(short.get_json()["translation_kn"], output)
+        self.assertEqual(long.get_json()["translation_kn"], output)
+        caps = [call.kwargs["json"]["max_output_tokens"] for call in provider.call_args_list]
+        self.assertGreater(caps[1], caps[0])
+        self.assertGreaterEqual(caps[1], 1000)
+
+    @patch("api.app.requests.post")
+    def test_truncated_translation_returns_a_safe_service_error(self, provider: MagicMock) -> None:
+        provider.return_value.status_code = 200
+        private_fragment = "synthetic partial text"
+        output = [{"content": [{"type": "output_text", "text": '{"translation_kn":"' + private_fragment}]}]
+        provider.return_value.json.side_effect = [
+            {"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"}, "output": output},
+            {"status": "completed", "output": output},
+        ]
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}), self.assertLogs(app.logger) as logs:
+            incomplete = self.client.post("/api/translate", json={"text": "A test message"})
+            malformed = self.client.post("/api/translate", json={"text": "Another test message"})
+
+        self.assertEqual(incomplete.status_code, 503)
+        self.assertEqual(incomplete.get_json(), {"error": "OPENAI_TRANSLATION_INCOMPLETE"})
+        self.assertEqual(malformed.status_code, 503)
+        self.assertEqual(malformed.get_json(), {"error": "OPENAI_TRANSLATION_INVALID_RESPONSE"})
+        self.assertNotIn(private_fragment, str(logs.output))
+
     @patch("api.app._openai_translate", return_value={
-        "translation_kn": "This is a calendar.", "model": "gpt-5-mini",
+        "translation_kn": "This is a calendar.", "model": "gpt-6-luna",
     })
     def test_english_reader_translates_kannada_sentence(self, translate: object) -> None:
         response = self.client.post(
@@ -1313,7 +1350,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["analysis_version"], "luna-compact-v1")
         self.assertEqual(reader.call_args.kwargs["stage"], 2)
-        self.assertEqual(reader.call_args.kwargs["model"], "gpt-5.6-luna")
+        self.assertEqual(reader.call_args.kwargs["model"], "gpt-6-luna")
         self.assertEqual(reader.call_args.kwargs["service_tier"], "default")
         self.assertTrue(reader.call_args.kwargs["quick"])
         store.assert_called_once_with(capture_id, 2, reader.return_value)
@@ -1470,7 +1507,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(value["summary_kn"], value["brief_spoken_kn"])
         self.assertTrue(value["quality_validated"])
         self.assertEqual(value["analysis_version"], "terra-ocr-grounded-v4")
-        self.assertEqual(value["model"], "gpt-5.6-terra")
+        self.assertEqual(value["model"], "gpt-6-luna")
         self.assertEqual(value["objects"][0]["box"], {"x": 32, "y": 12, "width": 160, "height": 84})
         self.assertEqual(value["calendar"], {
             "detected": True, "month": 9, "year": 2026,
@@ -1593,13 +1630,13 @@ class ApiTests(unittest.TestCase):
         with patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}):
             value = _openai_reader(
                 image_bytes(), "image/jpeg", 320, 120, stage=4,
-                model="gpt-5.6-sol", service_tier="default",
+                model="gpt-6.2-sol", service_tier="default",
                 analysis_version="sol-ocr-review-v4",
                 prior_analysis={"brief_spoken_kn": "ಇದು ಪುಸ್ತಕ."},
             )
 
         payload = provider.call_args.kwargs["json"]
-        self.assertEqual(payload["model"], "gpt-5.6-sol")
+        self.assertEqual(payload["model"], "gpt-6.2-sol")
         self.assertEqual(payload["service_tier"], "default")
         self.assertEqual(payload["reasoning"]["effort"], "low")
         self.assertEqual(provider.call_args.kwargs["timeout"], 85)
@@ -1769,17 +1806,17 @@ class ApiTests(unittest.TestCase):
                 "stage": 1, "reader": "cloud_ocr", "words": [],
             },
             f"captures/{capture_id}/stage-2.json": {
-                "stage": 2, "reader": "vision_language", "model": "gpt-5.6-luna",
+                "stage": 2, "reader": "vision_language", "model": "gpt-6-luna",
                 "analysis_version": "luna-compact-v1", "summary_kn": "ಪುಸ್ತಕ",
             },
             f"captures/{capture_id}/stage-3.json": {
-                "stage": 3, "reader": "vision_language", "model": "gpt-5.6-terra",
+                "stage": 3, "reader": "vision_language", "model": "gpt-6-luna",
                 "analysis_version": "terra-ocr-grounded-v4",
                 "translations": [{"source": "book", "translation_kn": "ಪುಸ್ತಕ"}],
                 "summary_kn": "ಪುಸ್ತಕ",
             },
             f"captures/{capture_id}/stage-4.json": {
-                "stage": 4, "reader": "vision_language", "model": "gpt-5.6-sol",
+                "stage": 4, "reader": "vision_language", "model": "gpt-6.2-sol",
                 "analysis_version": "sol-ocr-review-v4", "summary_kn": "ಪುಸ್ತಕ",
                 "consensus_validated": True,
             },
@@ -1813,7 +1850,7 @@ class ApiTests(unittest.TestCase):
     ) -> None:
         capture_id = "b" * 32
         english = {
-            "stage": 3, "reader": "vision_language", "model": "gpt-5.6-terra",
+            "stage": 3, "reader": "vision_language", "model": "gpt-6-luna",
             "analysis_version": "terra-ocr-grounded-v4", "output_language": "en",
             "summary_kn": "This is a package.",
         }
@@ -1886,6 +1923,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(value["answer_kn"], "ಇದು ಪುಸ್ತಕವಾಗಿದೆ.")
         self.assertEqual(value["evidence"][0]["box"], {"x": 32, "y": 24, "width": 96, "height": 48})
         payload = provider.call_args.kwargs["json"]
+        self.assertEqual(payload["model"], "gpt-6-luna")
         self.assertFalse(payload["store"])
         prompt = payload["input"][0]["content"][0]["text"]
         self.assertIn("ಈ ಎಲೆಗೆ ರೋಗ ಇದೆಯೇ?", prompt)
@@ -1894,6 +1932,175 @@ class ApiTests(unittest.TestCase):
         self.assertIn('"saved_semantic_scene": {"scene_type":', prompt)
         self.assertIn("Never answer with only a demonstrative word", prompt)
         self.assertIn("Kannada number words", prompt)
+
+    @patch("api.app._storage_bucket")
+    @patch("api.app._openai_question")
+    def test_unsaved_photo_question_uses_image_and_language_without_storage(
+        self, answer: MagicMock, storage: MagicMock,
+    ) -> None:
+        answer.return_value = {"answer_kn": "A damaged leaf.", "uncertainty_kn": "Cause unclear."}
+        response = self.client.post(
+            "/api/read/ask", data={"image": (io.BytesIO(image_bytes()), "leaf.jpg"), "question": " What   is visible? "},
+            headers={"X-VillageLens-Output-Language": "en"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["question"], "What is visible?")
+        self.assertEqual(response.get_json()["uncertainty_kn"], "Cause unclear.")
+        self.assertEqual(answer.call_args.args[1:], ("image/jpeg", 320, 120, "What is visible?"))
+        self.assertEqual(answer.call_args.kwargs, {"output_language": "en", "profile": None})
+        storage.assert_not_called()
+
+    @patch("api.app._openai_question")
+    def test_unsaved_photo_question_rejects_missing_invalid_and_unauthorized_input(self, answer: MagicMock) -> None:
+        missing = self.client.post("/api/read/ask", data={"question": " "})
+        malformed = self.client.post(
+            "/api/read/ask", data={"question": "What is this?", "image": (io.BytesIO(b"invalid"), "photo.jpg")},
+        )
+        self.enable_access_gate()
+        unauthorized = self.client.post(
+            "/api/read/ask", data={"question": "What is this?", "image": (io.BytesIO(image_bytes()), "photo.jpg")},
+        )
+
+        self.assertEqual(missing.get_json(), {"error": "QUESTION_REQUIRED"})
+        self.assertEqual(malformed.get_json(), {"error": "CAPTURE_IMAGE_INVALID"})
+        self.assertEqual(unauthorized.status_code, 401)
+        answer.assert_not_called()
+
+    @patch("api.app._store_reader_evidence")
+    @patch("api.app.requests.post")
+    def test_selected_photo_mode_uses_its_configured_model_without_saving_stage_evidence(
+        self, provider: MagicMock, store: MagicMock,
+    ) -> None:
+        provider.return_value.status_code = 200
+        provider.return_value.json.return_value = {"output": [{"content": [{
+            "type": "output_text", "text": json.dumps({
+                "brief_spoken_kn": "A white page.", "detailed_spoken_kn": "The page is blank.",
+            }),
+        }]}]}
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}):
+            response = self.client.post(
+                "/api/read/analysis/think", data=image_bytes(), content_type="image/jpeg",
+                headers={"X-VillageLens-Output-Language": "en", "X-VillageLens-Capture-ID": "a" * 32},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["analysis_mode"], "think")
+        self.assertEqual(response.json["output_language"], "en")
+        payload = provider.call_args.kwargs["json"]
+        self.assertEqual(payload["model"], "gpt-6.2-sol")
+        self.assertEqual(payload["reasoning"], {"effort": "medium"})
+        self.assertFalse(payload["store"])
+        store.assert_not_called()
+
+    @patch("api.app._storage_bucket")
+    @patch("api.app._stored_json")
+    @patch("api.app._openai_reader")
+    def test_selected_retained_photo_analysis_checks_owner_and_reads_the_saved_source(
+        self, reader: MagicMock, stored_json: MagicMock, storage: MagicMock,
+    ) -> None:
+        capture_id = "a" * 32
+        stored_json.return_value = {"tester_id": "a1"}
+        source = storage.return_value.blob.return_value
+        source.exists.return_value = True
+        source.download_as_bytes.return_value = image_bytes()
+        reader.return_value = {"brief_spoken_kn": "A blank page."}
+        path = f"/api/captures/{capture_id}/analysis/advanced"
+
+        denied = self.client.post(path, headers={"X-VillageLens-Tester-ID": "a2"})
+        self.assertEqual(denied.status_code, 404)
+        source.download_as_bytes.assert_not_called()
+        reader.assert_not_called()
+
+        response = self.client.post(path, headers={"X-VillageLens-Tester-ID": "a1"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["analysis_mode"], "advanced")
+        storage.return_value.blob.assert_called_once_with(f"captures/{capture_id}/source")
+        source.download_as_bytes.assert_called_once()
+        self.assertEqual(reader.call_args.kwargs["profile"].model, "gpt-6.3-astra")
+
+    @patch("api.app.requests.post")
+    def test_selected_photo_question_uses_advanced_reasoning(self, provider: MagicMock) -> None:
+        provider.return_value.status_code = 200
+        provider.return_value.json.return_value = {"output": [{"content": [{
+            "type": "output_text", "text": json.dumps({"answer_kn": "A damaged leaf."}),
+        }]}]}
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}):
+            response = self.client.post(
+                "/api/read/analysis/advanced/ask",
+                data={"image": (io.BytesIO(image_bytes()), "leaf.jpg"), "question": "What is visible?"},
+                headers={"X-VillageLens-Output-Language": "en"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["analysis_mode"], "advanced")
+        payload = provider.call_args.kwargs["json"]
+        self.assertEqual(payload["model"], "gpt-6.3-astra")
+        self.assertEqual(payload["reasoning"], {"effort": "high"})
+        self.assertFalse(payload["store"])
+
+    @patch("api.app._storage_bucket")
+    @patch("api.app.requests.post")
+    def test_group_analysis_sends_each_photo_in_order_in_one_request(
+        self, provider: MagicMock, storage: MagicMock,
+    ) -> None:
+        provider.return_value.status_code = 200
+        provider.return_value.json.return_value = {"output": [{"content": [{
+            "type": "output_text", "text": json.dumps({
+                "answer_kn": "The two photos show a wide view and a close-up.",
+                "uncertainty_kn": "The angle makes it hard to compare.", "warning_kn": "",
+            }),
+        }]}]}
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}):
+            response = self.client.post(
+                "/api/read/group/think",
+                data={"image": [
+                    (io.BytesIO(image_bytes(320, 120)), "wide.jpg"),
+                    (io.BytesIO(image_bytes(120, 320)), "close.jpg"),
+                ], "question": "How are the views related?"},
+                headers={"X-VillageLens-Output-Language": "en"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["photo_count"], 2)
+        self.assertEqual(response.json["analysis_mode"], "think")
+        self.assertEqual(response.json["uncertainty_kn"], "The angle makes it hard to compare.")
+        provider.assert_called_once()
+        payload = provider.call_args.kwargs["json"]
+        self.assertFalse(payload["store"])
+        self.assertEqual(payload["model"], "gpt-6.2-sol")
+        self.assertEqual(payload["reasoning"], {"effort": "medium"})
+        content = payload["input"][0]["content"]
+        self.assertIn("How are the views related?", content[0]["text"])
+        self.assertEqual([part["type"] for part in content],
+                         ["input_text", "input_text", "input_image", "input_text", "input_image"])
+        self.assertEqual([content[1]["text"], content[3]["text"]], ["Photo 1", "Photo 2"])
+        self.assertNotEqual(content[2]["image_url"], content[4]["image_url"])
+        storage.assert_not_called()
+
+    @patch("api.app._openai_photo_group")
+    def test_group_analysis_rejects_an_incomplete_or_unauthorized_group(self, analyze: MagicMock) -> None:
+        endpoint = "/api/read/group/instant"
+        one = self.client.post(endpoint, data={"image": (io.BytesIO(image_bytes()), "wide.jpg")})
+        self.assertEqual(one.json["error"], "PHOTO_GROUP_COUNT_INVALID")
+        broken = self.client.post(endpoint, data={"image": [
+            (io.BytesIO(image_bytes()), "wide.jpg"), (io.BytesIO(b"broken"), "close.jpg"),
+        ]})
+        self.assertEqual(broken.status_code, 400)
+        self.assertEqual(broken.json["error"], "CAPTURE_IMAGE_INVALID")
+        self.enable_access_gate()
+        denied = self.client.post(endpoint, data={"image": [
+            (io.BytesIO(image_bytes()), "wide.jpg"), (io.BytesIO(image_bytes()), "close.jpg"),
+        ]})
+        self.assertEqual(denied.status_code, 401)
+        analyze.assert_not_called()
+
+    @patch("api.app._openai_reader")
+    def test_selected_photo_analysis_rejects_unregistered_modes_and_unauthorized_requests(self, reader: MagicMock) -> None:
+        response = self.client.post("/api/read/analysis/arbitrary-model", data=image_bytes(), content_type="image/jpeg")
+        self.assertEqual(response.json, {"error": "ANALYSIS_MODE_INVALID"})
+        self.enable_access_gate()
+        response = self.client.post("/api/read/analysis/think", data=image_bytes(), content_type="image/jpeg")
+        self.assertEqual(response.status_code, 401)
+        reader.assert_not_called()
 
     def test_generic_identity_question_reuses_saved_semantic_answer(self) -> None:
         value = _saved_scene_identity_answer(

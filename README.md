@@ -18,7 +18,7 @@ OCR engines or model names.
 1. Yellow changing to light green: repository-local Tesseract `kan+eng`, then
    Google Vision document OCR, is ready.
 2. Light green: a compact Luna understanding is ready.
-3. Green: the full contextual Terra reading is ready.
+3. Green: the full contextual Luna reading is ready.
 4. Dark green: an optional strongest Sol review, requested by tapping the bar.
 
 Stages 1–3 run automatically. Stage 4 never runs automatically and therefore
@@ -31,6 +31,7 @@ The colors are processing/evidence stages, not calibrated accuracy percentages.
 
 ```text
 web/                  static HTML, CSS, JavaScript, and PWA assets
+ios/VillageLens/       native SwiftUI iPhone app
 api/                  Cloud Run API and recognition orchestration
 infra/                Google Cloud deployment configuration
 tests/                unit, contract, OCR fixture, and browser tests
@@ -40,6 +41,12 @@ docs/                 architecture, operations, and evaluation records
 
 The tester route is `web/a/index.html`, published at
 `https://villagelensai.com/a/` after access-code entry.
+
+The [iPhone app](ios/VillageLens/README.md) uses the same tester access, capture
+gallery, reading, speech, and Live Talk API. Open its included Xcode project
+to build or install a development copy.
+The [client feature map](docs/CLIENT_FEATURE_MAP.md) tracks shared behavior and
+the first test and release targets for web, iPhone, and Android.
 
 An isolated English-output experiment is served at `/b/?tester=a3`. It reuses
 the reviewer gallery and reading pipeline but stores browser and cloud evidence

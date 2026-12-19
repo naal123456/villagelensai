@@ -264,7 +264,7 @@ function initializeTalk({testerId, openOnLoad, stop, stopSpeech, preparePlayback
       active.stream = stream;
       await resume;
       if (session !== active) return;
-      await active.context.audioWorklet.addModule('/a/talk-microphone.js?v=2026-12-07.7');
+      await active.context.audioWorklet.addModule('/a/talk-microphone.js?v=2026-12-09.1');
       if (session !== active) return;
       active.input = active.context.createMediaStreamSource(active.stream);
       active.microphone = new AudioWorkletNode(active.context, 'talk-microphone');

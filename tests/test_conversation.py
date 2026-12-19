@@ -23,8 +23,8 @@ class BrowserTurn:
         self.frames = deque(frames)
         self.messages: list[dict | bytes] = []
 
-    def receive(self, *, timeout: float) -> str | bytes:
-        return self.frames.popleft()
+    def receive(self, *, timeout: float) -> str | bytes | None:
+        return self.frames.popleft() if self.frames else None
 
     def send(self, message: str | bytes) -> None:
         self.messages.append(json.loads(message) if isinstance(message, str) else message)
@@ -38,7 +38,8 @@ class ConversationTests(unittest.TestCase):
             self.assertEqual(client.get("/api/talk/config?tester=a3").status_code, 401)
             self.assertEqual(client.post("/access", data={"tester": "a3", "code": "test-code"}).status_code, 303)
             with patch.dict("os.environ", {"VILLAGELENS_TALK_ENABLED": "0"}):
-                self.assertEqual(client.get("/api/talk/config?tester=a3").get_json(), {"enabled": False})
+                self.assertEqual(client.get("/api/talk/config?tester=a3").get_json(),
+                                 {"enabled": False, "deferred_target": False})
             with patch.dict("os.environ", PILOT_ENV):
                 for number in range(1, 11):
                     tester_id = f"a{number}"
@@ -47,9 +48,12 @@ class ConversationTests(unittest.TestCase):
                         response = client.post("/access", data={"tester": tester_id, "code": "test-code"})
                         self.assertEqual(response.status_code, 303)
                         self.assertNotIn("villagelens_talk_profile", "".join(response.headers.getlist("Set-Cookie")))
-                        self.assertEqual(client.get(f"/api/talk/config?tester={tester_id}").get_json(), {"enabled": True})
-                self.assertEqual(client.get("/api/talk/config?tester=a11").get_json(), {"enabled": False})
-                self.assertEqual(client.get("/api/talk/config").get_json(), {"enabled": True})
+                        self.assertEqual(client.get(f"/api/talk/config?tester={tester_id}").get_json(),
+                                         {"enabled": True, "deferred_target": True})
+                self.assertEqual(client.get("/api/talk/config?tester=a11").get_json(),
+                                 {"enabled": False, "deferred_target": False})
+                self.assertEqual(client.get("/api/talk/config").get_json(),
+                                 {"enabled": True, "deferred_target": True})
 
     def test_socket_origin_is_checked(self) -> None:
         self.assertTrue(same_origin("https://villagelensai.com", "villagelensai.com"))
@@ -78,6 +82,10 @@ class ConversationTests(unittest.TestCase):
                 self.assertTrue(serve.call_args.kwargs["allowed"])
             client.get(url, headers=upgrade)
             self.assertTrue(serve.call_args.kwargs["allowed"])
+            client.get("/api/talk/turn?my_language=hi&other_language=auto&translate_to=hi", headers=upgrade)
+            self.assertEqual(serve.call_args.kwargs["translate_to"], "hi")
+            client.get("/api/talk/turn?my_language=en&other_language=auto&defer_target=1", headers=upgrade)
+            self.assertTrue(serve.call_args.kwargs["defer_target"])
             client.get(f"{url}&tester=a11", headers=upgrade)
             self.assertFalse(serve.call_args.kwargs["allowed"])
             client.get(f"{url}&tester=a6", headers={**upgrade, "Origin": "https://unrelated.example"})
@@ -104,7 +112,7 @@ class ConversationTests(unittest.TestCase):
         audio.__enter__.return_value = audio
         with patch.dict("os.environ", {"ELEVENLABS_API_KEY": "mock-speech", "OPENAI_API_KEY": "mock-translation"}):
             serve_turn(browser, "es", "en", allowed=True, model="text-model",
-                       response_text=lambda _: "How much is it?")
+                       reasoning_effort="low", response_text=lambda _: "How much is it?")
 
         self.assertEqual(browser.messages, [
             {"type": "ready", "seconds": 15}, {"type": "partial", "text": "¿Cuánto"},
@@ -116,6 +124,9 @@ class ConversationTests(unittest.TestCase):
         self.assertEqual([frame["commit"] for frame in upstream_frames], [False, True])
         self.assertIn("scribe_v3_live", connect.call_args.args[0])
         self.assertNotIn("mock-speech", connect.call_args.args[0])
+        translation_request = post.call_args_list[0].kwargs["json"]
+        self.assertEqual(translation_request["model"], "text-model")
+        self.assertEqual(translation_request["reasoning"], {"effort": "low"})
         self.assertFalse(post.call_args_list[0].kwargs["json"]["store"])
         self.assertEqual(post.call_args_list[1].kwargs["json"]["language_code"], "en")
         self.assertIn(DEFAULT_VOICE_ID, post.call_args_list[1].args[0])
@@ -163,6 +174,101 @@ class ConversationTests(unittest.TestCase):
             self.assertEqual(_transcribe(browser, "en", "auto"), ("ನಿಲ್ದಾಣ ಎಲ್ಲಿದೆ?", "kn"))
         self.assertIn("include_language_detection=true", connect.call_args.args[0])
         self.assertNotIn("language_code=", connect.call_args.args[0])
+
+    @patch("api.conversation.connect")
+    @patch("api.conversation.requests.post")
+    @patch("api.conversation._speech", return_value=b"ID3")
+    def test_selected_output_translates_without_a_recognized_language(
+        self, speech: MagicMock, post: MagicMock, connect: MagicMock,
+    ) -> None:
+        transcript = "Do you have tea without sugar?"
+        translation = "क्या आपके पास बिना चीनी वाली चाय है?"
+        upstream = connect.return_value.__enter__.return_value
+        post.return_value.status_code = 200
+        for language_event in (
+            provider_message("committed_transcript_with_timestamps", text=transcript, language_code="und"),
+            TimeoutError(),
+        ):
+            with self.subTest(language_event=language_event), patch.dict("os.environ", PILOT_ENV):
+                upstream.recv.side_effect = [
+                    provider_message("session_started"), TimeoutError(),
+                    provider_message("committed_transcript", text=transcript), language_event,
+                ]
+                browser = BrowserTurn([b"\x01\x02" * 400, "finish"])
+                serve_turn(browser, "", "", allowed=True, model="text-model",
+                           response_text=lambda _: translation, my_language="hi",
+                           other_language="auto", translate_to="hi")
+                self.assertEqual(browser.messages[-4:], [
+                    {"type": "transcript", "text": transcript, "source": None},
+                    {"type": "translation", "text": translation, "target": "hi"}, b"ID3", {"type": "done"},
+                ])
+                speech.assert_called_with(translation, "hi")
+                self.assertEqual(post.call_args.kwargs["json"]["input"], transcript)
+                self.assertIn("from the language or languages in the transcript",
+                              post.call_args.kwargs["json"]["instructions"])
+
+    @patch("api.conversation._transcribe", return_value=("रेल निलंदारा यल्ली इदे?", ""))
+    @patch("api.conversation._translate")
+    def test_uncertain_transcript_in_selected_script_is_preserved_without_speech(
+        self, translate: MagicMock, transcribe: MagicMock,
+    ) -> None:
+        browser = BrowserTurn([])
+        serve_turn(browser, "", "", allowed=True, model="text-model", response_text=lambda _: "",
+                   my_language="hi", other_language="auto", translate_to="hi")
+        self.assertEqual(browser.messages, [
+            {"type": "transcript", "text": transcribe.return_value[0], "source": None},
+            {"type": "error", "code": "LANGUAGE_UNDETECTED"},
+        ])
+        translate.assert_not_called()
+
+    @patch("api.conversation.connect")
+    @patch("api.conversation._speech", return_value=b"ID3")
+    @patch("api.conversation._translate", return_value="What is on the menu?")
+    def test_deferred_target_transcribes_once_before_the_destination_is_known(
+        self, translate: MagicMock, speech: MagicMock, connect: MagicMock,
+    ) -> None:
+        text = "मेन्यू में क्या है?"
+        upstream = connect.return_value.__enter__.return_value
+        upstream.recv.side_effect = [
+            provider_message("session_started"), TimeoutError(),
+            provider_message("committed_transcript", text=text),
+            provider_message("committed_transcript_with_timestamps", text=text, language_code="hin"),
+        ]
+        browser = BrowserTurn([b"\x01\x02" * 400, "finish", "target:en"])
+        with patch.dict("os.environ", PILOT_ENV):
+            serve_turn(browser, "", "", allowed=True, model="text-model", response_text=lambda _: "",
+                       my_language="en", other_language="auto", defer_target=True)
+        self.assertEqual(browser.messages, [
+            {"type": "ready", "seconds": 15, "deferred_target": True}, {"type": "processing"},
+            {"type": "transcript", "text": text, "source": "hi"},
+            {"type": "translation", "text": "What is on the menu?", "target": "en"},
+            b"ID3", {"type": "done"},
+        ])
+        connect.assert_called_once()
+        self.assertEqual(translate.call_args.args, (text, "hi", "en"))
+        speech.assert_called_once_with("What is on the menu?", "en")
+
+    @patch("api.conversation._transcribe", return_value=("Is this dairy free?", "en"))
+    @patch("api.conversation._translate")
+    @patch("api.conversation._speech")
+    def test_deferred_target_only_translates_when_a_valid_different_language_is_chosen(
+        self, speech: MagicMock, translate: MagicMock, transcribe: MagicMock,
+    ) -> None:
+        for frames, outcome in (
+            ([], {"type": "error", "code": "SPEAKER_NOT_CHOSEN"}),
+            (["target:unknown"], {"type": "error", "code": "INVALID_LANGUAGES"}),
+            (["target:en"], {"type": "done"}),
+        ):
+            with self.subTest(frames=frames):
+                browser = BrowserTurn(frames)
+                serve_turn(browser, "", "", allowed=True, model="text-model", response_text=lambda _: "",
+                           my_language="en", other_language="auto", defer_target=True)
+                self.assertEqual(browser.messages, [
+                    {"type": "transcript", "text": transcribe.return_value[0], "source": "en"},
+                    outcome,
+                ])
+        translate.assert_not_called()
+        speech.assert_not_called()
 
     @patch("api.conversation.connect")
     def test_english_hindi_detection_avoids_hints_and_checks_the_selected_pair(self, connect: MagicMock) -> None:

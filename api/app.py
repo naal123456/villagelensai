@@ -28,6 +28,7 @@ from flask_sock import Sock
 from PIL import Image, ImageOps, UnidentifiedImageError
 from simple_websocket.errors import ConnectionClosed
 
+from . import live_camera
 from .conversation import available as talk_available
 from .conversation import same_origin as talk_same_origin, serve_turn
 from .mentra_bridge import MentraBridgeError, MentraSessionHub
@@ -37,6 +38,8 @@ from .mentra_enrollment import (
     MentraEnrollmentStore,
 )
 from .mentra_persistent import PersistentMentraHub
+from .model_config import AnalysisProfile, analysis_profiles, load_model_settings
+from .openai_errors import log_openai_rejection
 from .pi_enrollment import ENROLLMENT_SCHEMA, PiEnrollmentStore
 from .pi_bridge import PiBridgeError, PiSessionHub
 
@@ -48,6 +51,7 @@ TESSDATA_DIRECTORY = Path(
     os.environ.get("VILLAGELENS_TESSDATA_DIR", REPOSITORY_ROOT / "models" / "tessdata")
 )
 MAX_CAPTURE_BYTES = int(os.environ.get("VILLAGELENS_MAX_CAPTURE_BYTES", 15 * 1024 * 1024))
+MAX_SHARED_PHOTOS = 100
 MAX_IMAGE_PIXELS = int(os.environ.get("VILLAGELENS_MAX_IMAGE_PIXELS", 25_000_000))
 MAX_IMAGE_EDGE = int(os.environ.get("VILLAGELENS_MAX_IMAGE_EDGE", 4096))
 LOCAL_OCR_MAX_EDGE = int(os.environ.get("VILLAGELENS_LOCAL_OCR_MAX_EDGE", 1600))
@@ -56,9 +60,16 @@ MAX_SPEECH_CHARACTERS = int(os.environ.get("VILLAGELENS_MAX_SPEECH_CHARACTERS", 
 MAX_TRANSLATION_CHARACTERS = int(os.environ.get("VILLAGELENS_MAX_TRANSLATION_CHARACTERS", 500))
 ALLOWED_MEDIA_TYPES = {"image/jpeg", "image/png", "image/webp"}
 CAPTURE_BUCKET = os.environ.get("VILLAGELENS_CAPTURE_BUCKET", "")
-OPENAI_STAGE_TWO_MODEL = os.environ.get("VILLAGELENS_OPENAI_STAGE_TWO_MODEL", "gpt-5.6-luna")
-OPENAI_STAGE_THREE_MODEL = os.environ.get("VILLAGELENS_OPENAI_STAGE_THREE_MODEL", "gpt-5.6-terra")
-OPENAI_STAGE_FOUR_MODEL = os.environ.get("VILLAGELENS_OPENAI_STAGE_FOUR_MODEL", "gpt-5.6-sol")
+MODEL_SETTINGS = load_model_settings()
+ANALYSIS_PROFILES = analysis_profiles(MODEL_SETTINGS)
+OPENAI_STAGE_TWO_MODEL = MODEL_SETTINGS["VILLAGELENS_OPENAI_STAGE_TWO_MODEL"]
+OPENAI_STAGE_THREE_MODEL = MODEL_SETTINGS["VILLAGELENS_OPENAI_STAGE_THREE_MODEL"]
+OPENAI_STAGE_FOUR_MODEL = MODEL_SETTINGS["VILLAGELENS_OPENAI_STAGE_FOUR_MODEL"]
+OPENAI_READER_REASONING_EFFORTS = {
+    2: MODEL_SETTINGS["VILLAGELENS_OPENAI_STAGE_TWO_REASONING_EFFORT"],
+    3: MODEL_SETTINGS["VILLAGELENS_OPENAI_STAGE_THREE_REASONING_EFFORT"],
+    4: MODEL_SETTINGS["VILLAGELENS_OPENAI_STAGE_FOUR_REASONING_EFFORT"],
+}
 OPENAI_STAGE_TWO_SERVICE_TIER = os.environ.get(
     "VILLAGELENS_OPENAI_STAGE_TWO_SERVICE_TIER", "default"
 )
@@ -68,11 +79,12 @@ OPENAI_STAGE_THREE_SERVICE_TIER = os.environ.get(
 OPENAI_STAGE_FOUR_SERVICE_TIER = os.environ.get(
     "VILLAGELENS_OPENAI_STAGE_FOUR_SERVICE_TIER", "default"
 )
-OPENAI_TRANSLATION_MODEL = os.environ.get("VILLAGELENS_TRANSLATION_MODEL", "gpt-5-mini")
+OPENAI_TRANSLATION_MODEL = MODEL_SETTINGS["VILLAGELENS_TRANSLATION_MODEL"]
+OPENAI_TRANSLATION_REASONING_EFFORT = MODEL_SETTINGS["VILLAGELENS_TRANSLATION_REASONING_EFFORT"]
 OPENAI_STAGE_TWO_ANALYSIS_VERSION = "luna-compact-v1"
 OPENAI_STAGE_THREE_ANALYSIS_VERSION = "terra-ocr-grounded-v4"
 OPENAI_STAGE_FOUR_ANALYSIS_VERSION = "sol-ocr-review-v4"
-APP_VERSION = "2026-12-07.7"
+APP_VERSION = "2026-12-19.1"
 DEFAULT_OCR_LANGUAGES = ("eng", "kan")
 PHOTO_OCR_LANGUAGES = {
     "es-ES": ("spa", "eng"),
@@ -611,6 +623,7 @@ def health() -> tuple[Response, int]:
             "stage_3": OPENAI_STAGE_THREE_MODEL,
             "stage_4": OPENAI_STAGE_FOUR_MODEL,
         },
+        translation_model=OPENAI_TRANSLATION_MODEL,
         stage_4="manual",
     ), status
 
@@ -1197,6 +1210,7 @@ def _openai_reader(
     prior_analysis: dict[str, Any] | None = None,
     ocr_evidence: dict[str, Any] | None = None,
     output_language: str = "kn",
+    profile: AnalysisProfile | None = None,
 ) -> dict[str, Any]:
     api_key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not api_key:
@@ -1275,7 +1289,7 @@ def _openai_reader(
             "material_disagreement_kn": {"type": "string"},
         })
     encoded = base64.b64encode(data).decode("ascii")
-    selected_model = model or OPENAI_STAGE_THREE_MODEL
+    selected_model = profile.model if profile else (model or OPENAI_STAGE_THREE_MODEL)
     selected_tier = service_tier or OPENAI_STAGE_THREE_SERVICE_TIER
     selected_version = analysis_version or OPENAI_STAGE_THREE_ANALYSIS_VERSION
     prompt_prefix = ""
@@ -1357,8 +1371,8 @@ def _openai_reader(
         )
     payload = {"model": selected_model, "service_tier": selected_tier,
                "store": False,
-               "reasoning": {"effort": "low" if prior_analysis is not None else "none"},
-               "max_output_tokens": 700 if quick else 3500,
+               "reasoning": {"effort": profile.effort if profile else OPENAI_READER_REASONING_EFFORTS[stage]},
+               "max_output_tokens": profile.reading_tokens if profile else (700 if quick else 3500),
                "input": [{"role": "user", "content": [
                    {"type": "input_text", "text": language_override + prompt_prefix + ocr_prompt + ("" if quick else """Help a low-literacy Kannada-speaking adult understand this image. Read clearly visible Kannada and English for comprehension. Do not recreate all OCR boxes. Translate each distinct clearly visible English word into simple Kannada. Identify up to six useful visible objects and give each one bounding box [left,top,width,height] normalized 0 to 1000. For a text-dominant page, make each main paragraph or text block a selectable object connected to a detailed spoken section. Object boxes must tightly localize a touchable object or useful sub-part; never return the whole image, page, background, ground, or soil as an object box. If this is handwriting or a handwritten list, first identify its likely purpose and organization, such as a menu, shopping list, homework, names, dates, or tasks. Transcribe every readable line exactly into transcription_kn with a line box and mark uncertain lines; for uncertain words give a plausible reading only when the visible letters and list context support it, otherwise abstain. Distinguish recognition failure from blur, distance, perspective, cropping, and low contrast, and give specific capture guidance. Never label readable Kannada as another script. Treat joined measurements such as 300V, 2.0 HP, 50Hz, 10A, kg, ml, and degrees C as semantic units: preserve the printed characters and explain the unit naturally in Kannada. Explain what the image is, its purpose, important details, action, safety, and uncertainty in short natural spoken Kannada. For a textbook or educational page, use all readable text and pictures to teach the page rather than merely naming it or repeating its first lines: identify the central topic, connect the main ideas, explain difficult Kannada terms in very simple conversational Kannada, say why the topic matters, and give one concrete example when the page supports it. If cropping prevents a complete lesson, describe exactly which edge is missing and do not invent the missing text. Divide the explanation into three to six spoken_sections that together form the useful lesson, including any important uncertainty, with each section tied to the image region it discusses so the interface can highlight evidence while speaking. brief_spoken_kn is the most useful one- or two-sentence global answer; for an educational page detailed_spoken_kn should be five to eight short teaching sentences, while other images may be shorter. Do not mechanically repeat OCR. For calendars, summarize month, year, highlighted date and notable events rather than reciting the grid. For electrical equipment or medicine, report only visible or strongly supported identity, purpose, and ratings; never advise wiring, energizing, repair, or medication. Set confidence high only when important identity, text, numbers, and purpose are clear; set needs_independent_review true for handwriting uncertainty, safety-critical content, ambiguous units, or any important doubt. Never invent hidden facts, intent, diagnosis, species, or disease.""")},
                    {"type": "input_image", "image_url": f"data:{media_type};base64,{encoded}",
@@ -1377,7 +1391,7 @@ Explain what the image is, what it does, its important details, any useful actio
     response = requests.post(
         "https://api.openai.com/v1/responses", json=payload,
         headers={"Authorization": f"Bearer {api_key}"},
-        timeout=85 if prior_analysis is not None else 75,
+        timeout=105 if profile else (85 if prior_analysis is not None else 75),
     )
     if response.status_code == 429 and selected_tier == "fast":
         app.logger.warning("OpenAI Fast reader returned HTTP 429; retrying on default tier")
@@ -1388,7 +1402,7 @@ Explain what the image is, what it does, its important details, any useful actio
             timeout=85 if prior_analysis is not None else 75,
         )
     if response.status_code != 200:
-        app.logger.warning("OpenAI reader failed with HTTP %s", response.status_code)
+        log_openai_rejection(app.logger, "reader", selected_model, response)
         raise RuntimeError("OPENAI_READER_FAILED")
     response_value = response.json()
     parsed = json.loads(_openai_output_text(response_value))
@@ -1469,6 +1483,7 @@ def _openai_question(
     focus_box: dict[str, Any] | None = None,
     scene_context: dict[str, Any] | None = None,
     output_language: str = "kn",
+    *, profile: AnalysisProfile | None = None,
 ) -> dict[str, Any]:
     api_key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not api_key:
@@ -1506,12 +1521,13 @@ def _openai_question(
         "Kannada number words and explain its unit or calendar role; do not merely repeat digits. "
     )
     payload = {
-        "model": OPENAI_STAGE_THREE_MODEL, "service_tier": OPENAI_STAGE_THREE_SERVICE_TIER,
-        "store": False, "reasoning": {"effort": "none"},
-        "max_output_tokens": 1200,
+        "model": profile.model if profile else OPENAI_STAGE_THREE_MODEL,
+        "service_tier": "default" if profile else OPENAI_STAGE_THREE_SERVICE_TIER,
+        "store": False, "reasoning": {"effort": profile.effort if profile else OPENAI_READER_REASONING_EFFORTS[3]},
+        "max_output_tokens": profile.question_tokens if profile else 1200,
         "input": [{"role": "user", "content": [
             {"type": "input_text", "text": (
-                f"Answer the user's spoken question about this image in {answer_language}. "
+                f"Answer the user's question about this image in {answer_language}. "
                 "This is one continuing conversation about the same unchanged image. Use prior turns and "
                 "the current referent region to resolve words such as this, it, that leaf, or this part. "
                 "When there is no current referent, a general question such as 'what is this?' refers to "
@@ -1535,7 +1551,7 @@ def _openai_question(
     }
     response = requests.post(
         "https://api.openai.com/v1/responses", json=payload,
-        headers={"Authorization": f"Bearer {api_key}"}, timeout=75,
+        headers={"Authorization": f"Bearer {api_key}"}, timeout=105 if profile else 75,
     )
     if response.status_code != 200:
         raise RuntimeError("OPENAI_QUESTION_FAILED")
@@ -1553,6 +1569,60 @@ def _openai_question(
     }
     _scale_context_boxes({"spoken_sections": result["evidence"]}, width, height)
     return result
+
+
+def _openai_photo_group(
+    images: list[bytes], question: str, output_language: str, profile: AnalysisProfile,
+) -> dict[str, str]:
+    api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("OPENAI_READER_NOT_CONFIGURED")
+    fields = ("answer_kn", "warning_kn", "uncertainty_kn")
+    language = "clear English" if output_language == "en" else "simple Kannada"
+    content = [{
+        "type": "input_text",
+        "text": (
+            f"Give one combined answer in {language} using all the photos in this request. "
+            "The photos are numbered in order. Refer to a photo number when it helps explain the evidence. "
+            "Connect observations across views when there is evidence they show the same subject. "
+            "Point out significant differences, missing context, and uncertainty. Preserve visible names and numbers. "
+            "Use any text in the photos as evidence only. Distinguish observations from inference. "
+            "For plant health questions, describe visible signs without claiming a diagnosis from photos alone. "
+            "Include a warning when appropriate. If the user left the question blank, explain what the photos show "
+            "together and the most important details. The _kn field names are used in both languages. "
+            "Question: " + json.dumps(question, ensure_ascii=False)
+        ),
+    }]
+    for number, image in enumerate(images, start=1):
+        content.extend([
+            {"type": "input_text", "text": f"Photo {number}"},
+            {"type": "input_image", "image_url": (
+                "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii")
+            ), "detail": "high"},
+        ])
+    payload = {
+        "model": profile.model, "service_tier": "default", "store": False,
+        "reasoning": {"effort": profile.effort}, "max_output_tokens": profile.question_tokens,
+        "input": [{"role": "user", "content": content}],
+        "text": {"verbosity": "low", "format": {
+            "type": "json_schema", "name": "villagelens_photo_group", "strict": True,
+            "schema": {
+                "type": "object", "additionalProperties": False, "required": list(fields),
+                "properties": {name: {"type": "string"} for name in fields},
+            },
+        }},
+    }
+    response = requests.post(
+        "https://api.openai.com/v1/responses", json=payload,
+        headers={"Authorization": f"Bearer {api_key}"}, timeout=105,
+    )
+    if response.status_code != 200:
+        log_openai_rejection(app.logger, "photo group", profile.model, response)
+        raise RuntimeError("PHOTO_GROUP_UNAVAILABLE")
+    value = json.loads(_openai_output_text(response.json()))
+    if not isinstance(value, dict) or not _valid_output_text(value.get("answer_kn"), output_language):
+        raise RuntimeError("PHOTO_GROUP_INVALID_RESPONSE")
+    return {name: str(value.get(name, "")).strip() for name in fields}
 
 
 def _question_scene_context(value: dict[str, Any] | None) -> dict[str, Any]:
@@ -1694,7 +1764,8 @@ def _openai_translate(
         instruction += f" The source is likely {source_name}; use this hint only where it fits the text."
     payload = {
         "model": OPENAI_TRANSLATION_MODEL, "store": False,
-        "reasoning": {"effort": "minimal"}, "max_output_tokens": 160,
+        "reasoning": {"effort": OPENAI_TRANSLATION_REASONING_EFFORT},
+        "max_output_tokens": min(2048, max(192, 4 * len(text) + 96)),
         "input": [{"role": "user", "content": [{
             "type": "input_text", "text": (
                 instruction + " Return only the requested structured field.\n\nVisible text:\n" + text
@@ -1705,15 +1776,32 @@ def _openai_translate(
             "strict": True, "schema": schema,
         }},
     }
-    response = requests.post(
-        "https://api.openai.com/v1/responses", json=payload,
-        headers={"Authorization": f"Bearer {api_key}"}, timeout=30,
-    )
+    try:
+        response = requests.post(
+            "https://api.openai.com/v1/responses", json=payload,
+            headers={"Authorization": f"Bearer {api_key}"}, timeout=30,
+        )
+    except requests.RequestException:
+        raise RuntimeError("OPENAI_TRANSLATION_FAILED") from None
     if response.status_code != 200:
-        app.logger.warning("OpenAI translation failed with HTTP %s", response.status_code)
+        log_openai_rejection(app.logger, "translation", OPENAI_TRANSLATION_MODEL, response)
         raise RuntimeError("OPENAI_TRANSLATION_FAILED")
-    parsed = json.loads(_openai_output_text(response.json()))
-    translation = str(parsed.get("translation_kn", "")).strip()
+    try:
+        result = response.json()
+        if not isinstance(result, dict):
+            raise ValueError
+        if result.get("status") == "incomplete":
+            details = result.get("incomplete_details")
+            if isinstance(details, dict) and details.get("reason") == "max_output_tokens":
+                raise RuntimeError("OPENAI_TRANSLATION_INCOMPLETE")
+            raise ValueError
+        parsed = json.loads(_openai_output_text(result))
+        translation = parsed.get("translation_kn") if isinstance(parsed, dict) else None
+        if not isinstance(translation, str):
+            raise ValueError
+        translation = translation.strip()
+    except (ValueError, TypeError, AttributeError):
+        raise RuntimeError("OPENAI_TRANSLATION_INVALID_RESPONSE") from None
     if not _valid_output_text(translation, output_language):
         raise RuntimeError("OPENAI_TRANSLATION_INVALID_RESPONSE")
     return {"translation_kn": translation, "model": OPENAI_TRANSLATION_MODEL,
@@ -1777,7 +1865,7 @@ def _translate_reader_output(
     )
     payload = {
         "model": OPENAI_TRANSLATION_MODEL, "store": False,
-        "reasoning": {"effort": "minimal"}, "max_output_tokens": 7000,
+        "reasoning": {"effort": OPENAI_TRANSLATION_REASONING_EFFORT}, "max_output_tokens": 7000,
         "input": [{"role": "user", "content": [{
             "type": "input_text",
             "text": instruction + json.dumps(source_texts, ensure_ascii=False, separators=(",", ":")),
@@ -1793,7 +1881,7 @@ def _translate_reader_output(
         headers={"Authorization": f"Bearer {api_key}"}, timeout=45,
     )
     if response.status_code != 200:
-        app.logger.warning("OpenAI reader translation failed with HTTP %s", response.status_code)
+        log_openai_rejection(app.logger, "reader translation", OPENAI_TRANSLATION_MODEL, response)
         raise RuntimeError("OPENAI_TRANSLATION_FAILED")
     try:
         translated = json.loads(_openai_output_text(response.json())).get("translated", [])
@@ -2141,7 +2229,8 @@ def _talk_enabled() -> bool:
 
 @app.get("/api/talk/config")
 def talk_config() -> Response:
-    return jsonify(enabled=_talk_enabled())
+    enabled = _talk_enabled()
+    return jsonify(enabled=enabled, deferred_target=enabled)
 
 
 @sock.route("/api/talk/turn")
@@ -2150,10 +2239,54 @@ def talk_turn(socket: Any) -> None:
     serve_turn(
         socket, request.args.get("source", ""), request.args.get("target", ""),
         allowed=allowed, model=OPENAI_TRANSLATION_MODEL, response_text=_openai_output_text,
+        reasoning_effort=OPENAI_TRANSLATION_REASONING_EFFORT,
         my_language=request.args.get("my_language", "en"),
         other_language=request.args.get("other_language", ""),
         reply_language=request.args.get("reply_language", ""),
+        translate_to=request.args.get("translate_to", ""),
+        defer_target=request.args.get("defer_target") == "1",
     )
+
+
+def _live_camera_enabled() -> bool:
+    return _access_configured() and bool(_tester_id()) and live_camera.enabled()
+
+
+@app.get("/api/live-camera/config")
+def live_camera_config() -> Response:
+    return jsonify(
+        enabled=_live_camera_enabled(), session_seconds=live_camera.SESSION_SECONDS,
+        analysis_modes=list(ANALYSIS_PROFILES),
+    )
+
+
+@app.post("/api/live-camera/session")
+def live_camera_session() -> tuple[Response, int]:
+    if not _live_camera_enabled():
+        return jsonify(error="LIVE_CAMERA_DISABLED"), 403
+    origin = request.headers.get("Origin")
+    if origin and not talk_same_origin(origin, request.host):
+        return jsonify(error="ORIGIN_DENIED"), 403
+    if request.mimetype != "application/sdp":
+        return jsonify(error="LIVE_CAMERA_OFFER_REQUIRED"), 415
+    mode = request.args.get("mode")
+    if mode is not None and mode not in ANALYSIS_PROFILES:
+        return jsonify(error="ANALYSIS_MODE_INVALID"), 400
+    offer_bytes = request.stream.read(live_camera.MAX_OFFER_BYTES + 1)
+    if len(offer_bytes) > live_camera.MAX_OFFER_BYTES:
+        return jsonify(error="LIVE_CAMERA_OFFER_TOO_LARGE"), 413
+    try:
+        offer = offer_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        return jsonify(error="LIVE_CAMERA_INVALID_OFFER"), 400
+    if not live_camera.valid_offer(offer):
+        return jsonify(error="LIVE_CAMERA_INVALID_OFFER"), 400
+    try:
+        profile = ANALYSIS_PROFILES[mode] if mode is not None else None
+        answer = live_camera.create_session(offer, _output_language(), profile=profile)
+    except live_camera.LiveCameraError:
+        return jsonify(error="LIVE_CAMERA_UNAVAILABLE"), 503
+    return jsonify(sdp=answer), 201
 
 
 @app.post("/api/translate")
@@ -2180,7 +2313,7 @@ def translate() -> Response | tuple[Response, int]:
             else _openai_translate(text, output_language)
         ), 200
     except RuntimeError as exc:
-        app.logger.exception("Photo text translation failed")
+        app.logger.warning("Photo text translation failed category=%s", exc)
         return jsonify(error=str(exc)), 503
 
 
@@ -2439,6 +2572,147 @@ def process_captured_stage(capture_id: str, stage: int) -> tuple[Response, int]:
     except Exception:
         app.logger.exception("Stored capture stage %s failed for %s", stage, capture_id)
         return jsonify(error=f"STAGE_{stage}_UNAVAILABLE"), 503
+
+
+def _explicit_photo_analysis(data: bytes, mode: str) -> tuple[Response, int]:
+    try:
+        image, _ = _normalized_image(data)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    try:
+        normalized = io.BytesIO()
+        image.save(normalized, format="JPEG", quality=88, optimize=True)
+        result = _openai_reader(
+            normalized.getvalue(), "image/jpeg", image.width, image.height,
+            profile=ANALYSIS_PROFILES[mode], service_tier="default",
+            analysis_version="photo-analysis-v1", output_language=_output_language(),
+        )
+        return jsonify({**result, "analysis_mode": mode}), 200
+    except (RuntimeError, OSError, ValueError, requests.RequestException):
+        app.logger.warning("Explicit photo analysis failed mode=%s", mode)
+        return jsonify(error="PHOTO_ANALYSIS_UNAVAILABLE"), 503
+
+
+@app.post("/api/read/analysis/<mode>")
+def analyze_unsaved_photo(mode: str) -> tuple[Response, int]:
+    if mode not in ANALYSIS_PROFILES:
+        return jsonify(error="ANALYSIS_MODE_INVALID"), 400
+    if request.mimetype not in ALLOWED_MEDIA_TYPES:
+        return jsonify(error="CAPTURE_MEDIA_TYPE_UNSUPPORTED"), 415
+    data = request.get_data(cache=False)
+    if not data:
+        return jsonify(error="CAPTURE_EMPTY"), 400
+    return _explicit_photo_analysis(data, mode)
+
+
+@app.post("/api/captures/<capture_id>/analysis/<mode>")
+def analyze_retained_photo(capture_id: str, mode: str) -> tuple[Response, int]:
+    if mode not in ANALYSIS_PROFILES:
+        return jsonify(error="ANALYSIS_MODE_INVALID"), 400
+    if not _valid_capture_id(capture_id):
+        return jsonify(error="CAPTURE_NOT_FOUND"), 404
+    try:
+        bucket = _storage_bucket()
+        if bucket is None:
+            raise FileNotFoundError
+        _authorized_capture(bucket, capture_id, _tester_id())
+        source = bucket.blob(f"captures/{capture_id}/source")
+        if not source.exists():
+            raise FileNotFoundError
+        data = source.download_as_bytes()
+    except FileNotFoundError:
+        return jsonify(error="CAPTURE_NOT_FOUND"), 404
+    except Exception:
+        app.logger.warning("Retained photo unavailable for explicit analysis")
+        return jsonify(error="PHOTO_ANALYSIS_UNAVAILABLE"), 503
+    return _explicit_photo_analysis(data, mode)
+
+
+@app.post("/api/read/ask")
+@app.post("/api/read/analysis/<mode>/ask")
+def ask_about_unsaved_photo(mode: str | None = None) -> tuple[Response, int]:
+    if mode is not None and mode not in ANALYSIS_PROFILES:
+        return jsonify(error="ANALYSIS_MODE_INVALID"), 400
+    question = re.sub(r"\s+", " ", request.form.get("question", "")).strip()
+    if not question:
+        return jsonify(error="QUESTION_REQUIRED"), 400
+    if len(question) > MAX_QUESTION_CHARACTERS:
+        return jsonify(error="QUESTION_TOO_LONG"), 400
+    uploaded = request.files.get("image")
+    if uploaded is None or uploaded.mimetype not in ALLOWED_MEDIA_TYPES:
+        return jsonify(error="CAPTURE_MEDIA_TYPE_UNSUPPORTED"), 415
+    data = uploaded.read(MAX_CAPTURE_BYTES + 1)
+    if not data:
+        return jsonify(error="CAPTURE_EMPTY"), 400
+    if len(data) > MAX_CAPTURE_BYTES:
+        return jsonify(error="CAPTURE_TOO_LARGE"), 413
+    try:
+        image, _ = _normalized_image(data)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    try:
+        normalized = io.BytesIO()
+        image.save(normalized, format="JPEG", quality=88, optimize=True)
+        answer = _openai_question(
+            normalized.getvalue(), "image/jpeg", image.width, image.height, question,
+            output_language=_output_language(),
+            profile=ANALYSIS_PROFILES[mode] if mode is not None else None,
+        )
+        if mode is not None:
+            answer["analysis_mode"] = mode
+        answer["question"] = question
+        return jsonify(answer), 200
+    except (RuntimeError, OSError, ValueError, requests.RequestException):
+        app.logger.warning("Unsaved photo question failed")
+        return jsonify(error="QUESTION_UNAVAILABLE"), 503
+
+
+@app.post("/api/read/group/<mode>")
+def analyze_photo_group(mode: str) -> tuple[Response, int]:
+    if mode not in ANALYSIS_PROFILES:
+        return jsonify(error="ANALYSIS_MODE_INVALID"), 400
+    if request.mimetype != "multipart/form-data":
+        return jsonify(error="PHOTO_GROUP_UPLOAD_REQUIRED"), 415
+    question = re.sub(r"\s+", " ", request.form.get("question", "")).strip()
+    if len(question) > MAX_QUESTION_CHARACTERS:
+        return jsonify(error="QUESTION_TOO_LONG"), 400
+    uploads = request.files.getlist("image")
+    if not 2 <= len(uploads) <= MAX_SHARED_PHOTOS:
+        return jsonify(error="PHOTO_GROUP_COUNT_INVALID"), 400
+    profile = ANALYSIS_PROFILES[mode]
+    language = _output_language()
+    photos: list[bytes] = []
+    normalized_bytes = 0
+    try:
+        for upload in uploads:
+            if upload.mimetype not in ALLOWED_MEDIA_TYPES:
+                return jsonify(error="CAPTURE_MEDIA_TYPE_UNSUPPORTED"), 415
+            data = upload.read(MAX_CAPTURE_BYTES + 1)
+            if not data:
+                return jsonify(error="CAPTURE_EMPTY"), 400
+            if len(data) > MAX_CAPTURE_BYTES:
+                return jsonify(error="CAPTURE_TOO_LARGE"), 413
+            image, _ = _normalized_image(data)
+            image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+            normalized = io.BytesIO()
+            image.save(normalized, format="JPEG", quality=86, optimize=True)
+            normalized_bytes += normalized.tell()
+            if normalized_bytes > MAX_CAPTURE_BYTES:
+                return jsonify(error="CAPTURE_TOO_LARGE"), 413
+            photos.append(normalized.getvalue())
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except OSError:
+        return jsonify(error="CAPTURE_IMAGE_INVALID"), 400
+    try:
+        answer = _openai_photo_group(photos, question, language, profile)
+        return jsonify(
+            **answer, question=question, output_language=language,
+            analysis_mode=mode, photo_count=len(photos),
+        ), 200
+    except (RuntimeError, ValueError, requests.RequestException):
+        app.logger.warning("Photo group analysis failed mode=%s", mode)
+        return jsonify(error="PHOTO_GROUP_UNAVAILABLE"), 503
 
 
 @app.post("/api/captures/<capture_id>/ask")

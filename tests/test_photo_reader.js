@@ -132,12 +132,14 @@ test('a new action clears out old answers and resets the microphone', () => {
   const conversation = {hidden: false};
   const status = {textContent: 'Old answer'};
   const askButton = {textContent: '⏳', classList: {remove() {}}};
+  const photoAnalysis = new AbortController();
   const begin = script.indexOf('function stop(keepControl=');
   const segment = script.slice(begin, script.indexOf('function resetQuality(', begin));
   const reader = vm.createContext({
     micStatus, current, conversation, status, askButton,
     playbackGeneration: 0, readingGeneration: 0, lastSpokenSourceLanguage: '',
-    activeTranslationController: null, recordingTimer: 0, activeRecorder: null, mode: 'sentence',
+    activeTranslationController: null, activePhotoAnalysis: photoAnalysis,
+    recordingTimer: 0, activeRecorder: null, mode: 'sentence',
     stopSpeechOnly() {}, stopMicTimer() {}, clearTimeout() {}, clearControls() {},
     stage: {classList: {remove() {}}},
     document: {querySelectorAll: () => []}, overlay: {querySelectorAll: () => []},
@@ -151,6 +153,7 @@ test('a new action clears out old answers and resets the microphone', () => {
   assert.equal(conversation.hidden, true);
   assert.equal(askButton.textContent, '🎤');
   assert.equal(reader.playbackGeneration, 1);
+  assert.equal(photoAnalysis.signal.aborted, true);
 });
 
 test('a microphone answer arriving after navigation cannot replace the new photo', async () => {
@@ -257,4 +260,30 @@ test('the saved image explanation stays visible when speech fails', async () => 
   await reader.explainGlobal();
   assert.equal(current.textContent, 'A historical decree.\n\nThe heading is French.');
   assert.match(status.textContent, /Audio unavailable/);
+});
+
+test('the chosen analysis mode requests separate evidence for a retained photo', async () => {
+  const begin = script.indexOf('async function loadModeExplanation(');
+  const segment = script.slice(begin, script.indexOf('function translatedWord(', begin));
+  const id = 'a'.repeat(32);
+  const calls = [];
+  const current = {};
+  const original = {brief_spoken_kn: 'Automatic evidence.'};
+  const reader = vm.createContext({
+    AbortController, activePhotoAnalysis: null, photoAnalyses: new WeakMap(), englishMode: true,
+    outputLanguage: 'en', gallery: [{id, retained: true}], galleryIndex: 0, status: {}, current,
+    result: original, playbackGeneration: 1, activeControl: 'infer-global',
+    startAction: () => true, ensureContext: () => assert.fail('Unexpected automatic analysis'),
+    testerHeaders: headers => headers, activate() {}, speak: async () => false, finishAction() {}, track() {},
+    fetch: async (url, request) => {
+      calls.push([url, request.method, request.body]);
+      return {ok: true, json: async () => ({analysis_mode: 'advanced', brief_spoken_kn: 'A deeper explanation.'})};
+    },
+  });
+  vm.runInContext(segment, reader);
+  await reader.explainGlobal('advanced');
+  await reader.explainGlobal('advanced');
+  assert.deepEqual(calls, [[`/api/captures/${id}/analysis/advanced`, 'POST', undefined]]);
+  assert.equal(current.textContent, 'A deeper explanation.');
+  assert.equal(reader.result, original);
 });
